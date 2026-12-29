@@ -3,6 +3,7 @@
 out/test/**
 src/**
 .gitignore
+.nvmrc
 .yarnrc
 vsc-extension-quickstart.md
 **/tsconfig.json
@@ -10,3 +11,4 @@ vsc-extension-quickstart.md
 **/*.map
 **/*.ts
 resources/gutter_icons/*.svg
+docs/**
