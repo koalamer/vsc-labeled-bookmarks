@@ -2,6 +2,17 @@
 
 All notable changes to the "vsc-labeled-bookmarks" extension will be documented in this file.
 
+## [1.1.12] - 2026-12-29
+
+- Navigating to a bookmark scrolls its line to the center of the editor
+- Fix some bookmarks remaining after their file is deleted
+- Remove bookmarks when the folder containing their file is deleted
+- Fix renaming a folder affecting the bookmarks of folders with a similar name
+- Fix navigation order after renaming files
+- Fix bookmarks getting misplaced or not updated on some multi cursor edits
+- Fix bookmarks getting moved by changes in the git version of a file, for example in a diff view
+- Clean up line decorations that are no longer used
+
 ## [1.1.11] - 2022-07-11
 
 - Fix gutter icons that disappeared after latest VSCode rollout

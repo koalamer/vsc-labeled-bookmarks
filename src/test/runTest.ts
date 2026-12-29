@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 import { runTests } from 'vscode-test';
@@ -12,8 +14,15 @@ async function main() {
 		// Passed to --extensionTestsPath
 		const extensionTestsPath = path.resolve(__dirname, './suite/index');
 
+		// A separate profile makes it possible to run the tests while VSCode is in use
+		const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lbm-'));
+
 		// Download VS Code, unzip it and run the integration test
-		await runTests({ extensionDevelopmentPath, extensionTestsPath });
+		await runTests({
+			extensionDevelopmentPath,
+			extensionTestsPath,
+			launchArgs: ['--user-data-dir', userDataDir, '--disable-extensions', '--skip-welcome', '--disable-workspace-trust']
+		});
 	} catch (err) {
 		console.error('Failed to run tests');
 		process.exit(1);

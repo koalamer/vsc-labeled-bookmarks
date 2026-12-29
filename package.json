@@ -2,7 +2,7 @@
   "name": "labeled-bookmarks",
   "displayName": "Labeled Bookmarks",
   "description": "Bookmarks, multiple groups, customizable visuals",
-  "version": "1.1.11",
+  "version": "1.1.12",
   "publisher": "koalamer",
   "icon": "resources/vsc-labeled-bookmarks-logo.png",
   "repository": {
@@ -362,6 +362,7 @@
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src --ext ts",
+    "test:unit": "npm run compile && mocha --ui tdd -r out/test/unit/vscode_mock.js \"out/test/unit/**/*.unit.js\"",
     "test": "node ./out/test/runTest.js"
   },
   "devDependencies": {

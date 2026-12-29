@@ -94,7 +94,7 @@ The current active group and the number of bookmarks within it are displayed in 
 This extension tries to follow file rename and delete actions initiated from within VSCode.
 
 * Upon rename, the bookmark is assigned to the new file name.
-* Upon delete, bookmarks belonging to the file are deleted.
+* Upon delete, bookmarks belonging to the file (or to any file in the deleted folder) are deleted.
 
 If a bookmark becomes invalid because of other kind of file changes (the file or the line it points to becomes unavailable), then the next time you try (and fail) to navigate to it, it gets flagged as having failed the jump. This is signaled with a warning icon in the navigation list. Such flagged bookmarks are skipped the next time. By repeatedly using the navigate to next/previous bookmark action, you can have all broken bookmarks marked as failing, and then the navigation works on the rest of the bookmarks normally.
 

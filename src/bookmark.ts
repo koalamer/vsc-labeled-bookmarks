@@ -1,5 +1,5 @@
 import { DecorationFactory } from "./decoration_factory";
-import { TextEditorDecorationType, Uri } from "vscode";
+import { TextEditorDecorationType } from "vscode";
 import { SerializableBookmark } from "./serializable_bookmark";
 import { Group } from "./group";
 
@@ -17,6 +17,7 @@ export class Bookmark {
     private ownDecoration: TextEditorDecorationType | null;
     private bookmarkDecorationUpdatedHandler: (bookmark: Bookmark) => void;
     private decorationRemovedHandler: (decoration: TextEditorDecorationType) => void;
+    private decorationDiscardedHandler: (decoration: TextEditorDecorationType) => void;
 
     constructor(
         fsPath: string,
@@ -39,6 +40,7 @@ export class Bookmark {
         this.ownDecoration = null;
         this.bookmarkDecorationUpdatedHandler = (bookmark: Bookmark) => { return; };
         this.decorationRemovedHandler = (decoration: TextEditorDecorationType) => { return; };
+        this.decorationDiscardedHandler = (decoration: TextEditorDecorationType) => { return; };
     }
 
     public static fromSerializableBookMark(
@@ -94,26 +96,37 @@ export class Bookmark {
         this.decorationRemovedHandler = fn;
     }
 
+    public onDecorationDiscarded(fn: (decoration: TextEditorDecorationType) => void) {
+        this.decorationDiscardedHandler = fn;
+    }
+
     public async initDecoration() {
         if (typeof this.label === "undefined") {
             return;
         }
 
-        let previousDecoration = this.ownDecoration;
-        let tempSvg: Uri;
-
-        [this.ownDecoration, tempSvg] = await this.decorationFactory.create(
+        let [newDecoration] = await this.decorationFactory.create(
             this.group.shape,
             this.group.color,
             this.group.iconText,
             this.label
         );
 
+        let previousDecoration = this.ownDecoration;
+        this.ownDecoration = newDecoration;
+
         if (previousDecoration !== null) {
-            this.decorationRemovedHandler(previousDecoration);
+            this.decorationDiscardedHandler(previousDecoration);
         }
 
         this.bookmarkDecorationUpdatedHandler(this);
+    }
+
+    public discardDecoration() {
+        if (this.ownDecoration !== null) {
+            this.decorationDiscardedHandler(this.ownDecoration);
+            this.ownDecoration = null;
+        }
     }
 
     public switchDecoration() {

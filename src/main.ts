@@ -1,3 +1,4 @@
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { Group } from "./group";
 import {
@@ -6,7 +7,8 @@ import {
     OverviewRulerLane,
     Range, Selection,
     StatusBarItem,
-    TextDocument, TextDocumentChangeEvent, TextEditor, TextEditorDecorationType
+    TextDocument, TextDocumentChangeEvent, TextDocumentContentChangeEvent,
+    TextEditor, TextEditorDecorationType, TextEditorRevealType
 } from 'vscode';
 import { DecorationFactory } from './decoration_factory';
 import { GroupPickItem } from './group_pick_item';
@@ -58,6 +60,7 @@ export class Main implements BookmarkDataProvider, BookmarManager {
     private statusBarItem: StatusBarItem;
 
     private removedDecorations: Map<TextEditorDecorationType, boolean>;
+    private discardedDecorations: Set<TextEditorDecorationType>;
 
     private tempDocumentBookmarks: Map<string, Array<Bookmark>>;
     private tempGroupBookmarks: Map<Group, Array<Bookmark>>;
@@ -88,6 +91,7 @@ export class Main implements BookmarkDataProvider, BookmarManager {
         ]);
 
         this.removedDecorations = new Map<TextEditorDecorationType, boolean>();
+        this.discardedDecorations = new Set<TextEditorDecorationType>();
 
         this.tempDocumentBookmarks = new Map<string, Array<Bookmark>>();
         this.tempGroupBookmarks = new Map<Group, Array<Bookmark>>();
@@ -131,6 +135,13 @@ export class Main implements BookmarkDataProvider, BookmarManager {
         this.removedDecorations.set(decoration, true);
     }
 
+    // for decorations that will never be used again, as opposed to those only removed from view
+    public handleDecorationDiscarded(decoration: TextEditorDecorationType) {
+        this.removedDecorations.set(decoration, true);
+        this.discardedDecorations.add(decoration);
+        this.tempDocumentDecorations.clear();
+    }
+
     public handleGroupDecorationUpdated(group: Group) {
         this.tempDocumentDecorations.clear();
         this.tempGroupBookmarks.get(group)?.forEach(bookmark => {
@@ -172,6 +183,9 @@ export class Main implements BookmarkDataProvider, BookmarManager {
         }
 
         this.removedDecorations.clear();
+
+        this.discardedDecorations.forEach(decoration => decoration.dispose());
+        this.discardedDecorations.clear();
     }
 
     private getGroupByName(groupName: string): Group {
@@ -206,16 +220,25 @@ export class Main implements BookmarkDataProvider, BookmarManager {
     }
 
     public onEditorDocumentChanged(event: TextDocumentChangeEvent) {
-        let fsPath = event.document.uri.fsPath;
-        let fileBookmarkList = this.getTempDocumentBookmarkList(fsPath);
+        // the git version of a file has the same path as the file itself
+        if (event.document.uri.scheme === "git") {
+            return;
+        }
 
-        if (fileBookmarkList.length === 0) {
+        let fsPath = event.document.uri.fsPath;
+
+        if (this.getTempDocumentBookmarkList(fsPath).length === 0) {
             return;
         }
 
         let bookmarksChanged = false;
 
-        for (let change of event.contentChanges) {
+        // The changes are to be applied one after the other, but the document already has all of them applied.
+        // So while processing a change, line numbers can not be used directly for looking up text in the document.
+        let bookmarksToUpdate = new Set<Bookmark>();
+
+        for (let [changeIndex, change] of event.contentChanges.entries()) {
+            let fileBookmarkList = this.getTempDocumentBookmarkList(fsPath);
             let newLineCount = this.getNlCount(change.text);
 
             let oldFirstLine = change.range.start.line;
@@ -223,26 +246,21 @@ export class Main implements BookmarkDataProvider, BookmarManager {
             let oldLineCount = oldLastLine - oldFirstLine;
 
             if (newLineCount === oldLineCount) {
-                let updateCount = this.updateBookmarkLineTextInRange(
-                    event.document,
-                    fileBookmarkList,
-                    oldFirstLine,
-                    oldLastLine
-                );
-                if (updateCount > 0) {
-                    this.treeViewRefreshCallback();
-                }
+                fileBookmarkList
+                    .filter(bookmark => bookmark.lineNumber >= oldFirstLine && bookmark.lineNumber <= oldLastLine)
+                    .forEach(bookmark => bookmarksToUpdate.add(bookmark));
                 continue;
             }
 
+            let finalFirstLine = this.getFinalLineNumber(change, event.contentChanges.slice(changeIndex + 1));
+            let firstLinePrefix = event.document.getText(
+                new Range(finalFirstLine, 0, finalFirstLine, change.range.start.character)
+            );
 
             if (newLineCount > oldLineCount) {
                 let shiftDownBy = newLineCount - oldLineCount;
                 let newLastLine = oldFirstLine + newLineCount;
 
-                let firstLinePrefix = event.document.getText(
-                    new Range(oldFirstLine, 0, oldFirstLine, change.range.start.character)
-                );
                 let isFirstLinePrefixEmpty = firstLinePrefix.trim() === "";
 
                 let shiftDownFromLine = (isFirstLinePrefixEmpty ? oldFirstLine : oldFirstLine + 1);
@@ -254,8 +272,7 @@ export class Main implements BookmarkDataProvider, BookmarManager {
                     }
 
                     if (bookmark.lineNumber >= oldFirstLine && bookmark.lineNumber <= newLastLine) {
-                        this.updateBookmarkLineText(event.document, bookmark);
-                        this.treeViewRefreshCallback();
+                        bookmarksToUpdate.add(bookmark);
                     }
                 }
                 continue;
@@ -266,9 +283,6 @@ export class Main implements BookmarkDataProvider, BookmarManager {
                 let shiftUpBy = oldLineCount - newLineCount;
                 let newLastLine = oldFirstLine + newLineCount;
 
-                let firstLinePrefix = event.document.getText(
-                    new Range(oldFirstLine, 0, oldFirstLine, change.range.start.character)
-                );
                 let isFirstLineBookkmarkDeletable = firstLinePrefix.trim() === "";
 
                 if (!isFirstLineBookkmarkDeletable) {
@@ -298,11 +312,17 @@ export class Main implements BookmarkDataProvider, BookmarManager {
                     }
 
                     if (bookmark.lineNumber >= oldFirstLine && bookmark.lineNumber <= newLastLine) {
-                        this.updateBookmarkLineText(event.document, bookmark);
-                        this.treeViewRefreshCallback();
+                        bookmarksToUpdate.add(bookmark);
                     }
                 }
                 continue;
+            }
+        }
+
+        for (let bookmark of this.getTempDocumentBookmarkList(fsPath)) {
+            if (bookmarksToUpdate.has(bookmark) && bookmark.lineNumber < event.document.lineCount) {
+                this.updateBookmarkLineText(event.document, bookmark);
+                this.treeViewRefreshCallback();
             }
         }
 
@@ -312,6 +332,29 @@ export class Main implements BookmarkDataProvider, BookmarManager {
             this.updateDecorations();
             this.treeViewRefreshCallback();
         }
+    }
+
+    // Tells where the first line of a change ends up after the changes following it are applied too
+    private getFinalLineNumber(
+        change: TextDocumentContentChangeEvent,
+        laterChanges: Array<TextDocumentContentChangeEvent>
+    ): number {
+        let line = change.range.start.line;
+        let character = change.range.start.character;
+
+        for (let later of laterChanges) {
+            let start = later.range.start;
+            let end = later.range.end;
+            let newLineCount = this.getNlCount(later.text);
+
+            if (end.line < line || end.line === line && end.character <= character) {
+                line += newLineCount - (end.line - start.line);
+            } else if (start.line < line) {
+                line = start.line;
+            }
+        }
+
+        return line;
     }
 
     private getTempDocumentBookmarkList(fsPath: string): Array<Bookmark> {
@@ -395,22 +438,6 @@ export class Main implements BookmarkDataProvider, BookmarManager {
         this.tempDocumentDecorations.clear();
     }
 
-    private updateBookmarkLineTextInRange(
-        document: TextDocument,
-        bookmarks: Array<Bookmark>,
-        firstLine: number,
-        lastLine: number
-    ): number {
-        let updateCount = 0;
-        bookmarks.filter(bookmark => {
-            return bookmark.lineNumber >= firstLine && bookmark.lineNumber <= lastLine;
-        }).forEach(bookmark => {
-            this.updateBookmarkLineText(document, bookmark);
-            updateCount++;
-        });
-        return updateCount;
-    }
-
     private updateBookmarkLineText(document: TextDocument, bookmark: Bookmark) {
         let line = document.lineAt(bookmark.lineNumber);
         bookmark.characterNumber = Math.min(bookmark.characterNumber, line.range.end.character);
@@ -449,6 +476,7 @@ export class Main implements BookmarkDataProvider, BookmarManager {
             this.handleDecorationRemoved(bookmarkDecoration);
             this.handleDecorationRemoved(bookmark.group.decoration);
         }
+        bookmark.discardDecoration();
     }
 
     public relabelBookmark(bookmark: Bookmark) {
@@ -1411,39 +1439,23 @@ export class Main implements BookmarkDataProvider, BookmarManager {
     }
 
     public async onFilesRenamed(fileRenamedEvent: FileRenameEvent) {
-        let changedFiles = new Map<string, boolean>();
+        let changesWereMade = false;
 
         for (let rename of fileRenamedEvent.files) {
-            let stat = await vscode.workspace.fs.stat(rename.newUri);
             let oldFsPath = rename.oldUri.fsPath;
             let newFsPath = rename.newUri.fsPath;
 
-            if ((stat.type & vscode.FileType.Directory) > 0) {
-                for (let bookmark of this.bookmarks) {
-                    if (bookmark.fsPath.startsWith(oldFsPath)) {
-                        let originalBookmarkFsPath = bookmark.fsPath;
-                        bookmark.fsPath = newFsPath + bookmark.fsPath.substring(oldFsPath.length);
-                        changedFiles.set(originalBookmarkFsPath, true);
-                        changedFiles.set(bookmark.fsPath, true);
-                    }
-                }
-            } else {
-                for (let bookmark of this.bookmarks) {
-                    if (bookmark.fsPath === oldFsPath) {
-                        bookmark.fsPath = newFsPath;
-                        changedFiles.set(oldFsPath, true);
-                        changedFiles.set(newFsPath, true);
-                    }
+            for (let bookmark of this.bookmarks) {
+                if (this.isSameOrInside(bookmark.fsPath, oldFsPath)) {
+                    bookmark.fsPath = newFsPath + bookmark.fsPath.substring(oldFsPath.length);
+                    changesWereMade = true;
                 }
             }
         }
 
-        for (let [changedFile, b] of changedFiles) {
-            this.tempDocumentBookmarks.delete(changedFile);
-            this.tempDocumentDecorations.delete(changedFile);
-        }
-
-        if (changedFiles.size > 0) {
+        if (changesWereMade) {
+            this.bookmarks.sort(Bookmark.sortByLocation);
+            this.resetTempLists();
             this.saveState();
             this.updateDecorations();
             this.treeViewRefreshCallback();
@@ -1451,23 +1463,22 @@ export class Main implements BookmarkDataProvider, BookmarManager {
     }
 
     public async onFilesDeleted(fileDeleteEvent: FileDeleteEvent) {
-        for (let uri of fileDeleteEvent.files) {
-            let deletedFsPath = uri.fsPath;
+        let bookmarksToDelete = this.bookmarks.filter(
+            bookmark => fileDeleteEvent.files.some(uri => this.isSameOrInside(bookmark.fsPath, uri.fsPath))
+        );
 
-            let changesWereMade = false;
-            for (let bookmark of this.bookmarks) {
-                if (bookmark.fsPath === deletedFsPath) {
-                    this.deleteBookmark(bookmark);
-                    changesWereMade = true;
-                }
-            }
-
-            if (changesWereMade) {
-                this.saveState();
-                this.updateDecorations();
-                this.treeViewRefreshCallback();
-            }
+        if (bookmarksToDelete.length === 0) {
+            return;
         }
+
+        bookmarksToDelete.forEach(bookmark => this.deleteBookmark(bookmark));
+        this.saveState();
+        this.updateDecorations();
+        this.treeViewRefreshCallback();
+    }
+
+    private isSameOrInside(fsPath: string, parentFsPath: string): boolean {
+        return fsPath === parentFsPath || fsPath.startsWith(parentFsPath + path.sep);
     }
 
     private updateStatusBar() {
@@ -1532,6 +1543,7 @@ export class Main implements BookmarkDataProvider, BookmarManager {
         group.onGroupDecorationUpdated(this.handleGroupDecorationUpdated.bind(this));
         group.onGroupDecorationSwitched(this.handleGroupDecorationSwitched.bind(this));
         group.onDecorationRemoved(this.handleDecorationRemoved.bind(this));
+        group.onDecorationDiscarded(this.handleDecorationDiscarded.bind(this));
         group.initDecorations();
         this.groups.push(group);
     }
@@ -1539,6 +1551,7 @@ export class Main implements BookmarkDataProvider, BookmarManager {
     private addNewDecoratedBookmark(bookmark: Bookmark) {
         bookmark.onBookmarkDecorationUpdated(this.handleBookmarkDecorationUpdated.bind(this));
         bookmark.onDecorationRemoved(this.handleDecorationRemoved.bind(this));
+        bookmark.onDecorationDiscarded(this.handleDecorationDiscarded.bind(this));
         bookmark.initDecoration();
         this.bookmarks.push(bookmark);
     }
@@ -1672,7 +1685,7 @@ export class Main implements BookmarkDataProvider, BookmarManager {
                         bookmark.characterNumber
                     );
                     textEditor.selection = new vscode.Selection(range.start, range.start);
-                    textEditor.revealRange(range);
+                    textEditor.revealRange(range, TextEditorRevealType.InCenter);
                 } catch (e) {
                     bookmark.failedJump = true;
                     vscode.window.showWarningMessage("Failed to navigate to bookmark (3): " + e);

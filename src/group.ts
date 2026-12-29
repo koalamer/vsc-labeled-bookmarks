@@ -22,6 +22,7 @@ export class Group {
     private groupDecorationUpdatedHandler: (group: Group) => void;
     private groupDecorationSwitchedHandler: (group: Group) => void;
     private decorationRemovedHandler: (decoration: TextEditorDecorationType) => void;
+    private decorationDiscardedHandler: (decoration: TextEditorDecorationType) => void;
 
     constructor(
         name: string,
@@ -46,6 +47,7 @@ export class Group {
         this.groupDecorationUpdatedHandler = (group: Group) => { return; };
         this.groupDecorationSwitchedHandler = (group: Group) => { return; };
         this.decorationRemovedHandler = (decoration: TextEditorDecorationType) => { return; };
+        this.decorationDiscardedHandler = (decoration: TextEditorDecorationType) => { return; };
     }
 
     public static fromSerializableGroup(sg: SerializableGroup, decorationFactory: DecorationFactory): Group {
@@ -68,17 +70,28 @@ export class Group {
         this.decorationRemovedHandler = fn;
     }
 
+    public onDecorationDiscarded(fn: (decoration: TextEditorDecorationType) => void) {
+        this.decorationDiscardedHandler = fn;
+    }
+
     public async initDecorations() {
-        [this.decoration, this.decorationSvg] = await this.decorationFactory.create(
+        let [decoration, decorationSvg] = await this.decorationFactory.create(
             this.shape,
             this.color,
             this.iconText
         );
-        [this.inactiveDecoration, this.inactiveDecorationSvg] = await this.decorationFactory.create(
+        let [inactiveDecoration, inactiveDecorationSvg] = await this.decorationFactory.create(
             this.shape,
             this.inactiveColor,
             this.iconText
         );
+
+        this.discardDecorations();
+
+        this.decoration = decoration;
+        this.decorationSvg = decorationSvg;
+        this.inactiveDecoration = inactiveDecoration;
+        this.inactiveDecorationSvg = inactiveDecorationSvg;
         this.isInitialized = true;
         this.groupDecorationUpdatedHandler(this);
     }
@@ -160,8 +173,20 @@ export class Group {
 
     public removeDecorations() {
         this.isInitialized = false;
+        this.discardDecorations();
+    }
 
-        this.decorationRemovedHandler(this.decoration);
-        this.decorationRemovedHandler(this.inactiveDecoration);
+    private discardDecorations() {
+        // the placeholder is shared between the groups
+        let placeholder = this.decorationFactory.placeholderDecoration;
+
+        for (let decoration of [this.decoration, this.inactiveDecoration]) {
+            if (decoration !== placeholder) {
+                this.decorationDiscardedHandler(decoration);
+            }
+        }
+
+        this.decoration = placeholder;
+        this.inactiveDecoration = placeholder;
     }
 }
