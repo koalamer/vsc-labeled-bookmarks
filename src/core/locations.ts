@@ -44,6 +44,32 @@ export function outermostFolders(folders: ReadonlyArray<OpenFolder>, ignoreCase:
     }));
 }
 
+// The names to show for folders. Those with the same name get as much of their path as tells them apart, as in
+// "src (client)".
+export function distinctNames(folders: ReadonlyArray<OpenFolder>): Array<string> {
+    let parents = folders.map(({ uri }) => splitUri(uri)[0].split('/').filter(part => part !== '').slice(1, -1).map(decode));
+    return folders.map(({ name }, i) => {
+        let others = folders.flatMap((other, j) => j !== i && other.name === name ? [parents[j]] : []);
+        if (others.length === 0) {
+            return name;
+        }
+        let end = (parts: ReadonlyArray<string>, length: number) => parts.slice(-length).join('/');
+        let length = 1;
+        while (length < parents[i].length && others.some(other => end(other, length) === end(parents[i], length))) {
+            length++;
+        }
+        return parents[i].length === 0 ? name : `${name} (${end(parents[i], length)})`;
+    });
+}
+
+function decode(part: string): string {
+    try {
+        return decodeURIComponent(part);
+    } catch {
+        return part;
+    }
+}
+
 // The query and fragment are kept apart. Some virtual folders use them to tell versions apart.
 function splitUri(uri: string): [string, string] {
     let end = uri.search(/[?#]/);

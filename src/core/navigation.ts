@@ -81,3 +81,14 @@ export function expandSelection(
     }
     return { ...selection, startLine: line, startColumn: line === selection.startLine ? 0 : lineLength(line) };
 }
+
+// The placed bookmark of the active group that is closest to a line of a file.
+export function findNearest(list: BookmarkList, place: Place): Bookmark | undefined {
+    let distance = (bookmark: Bookmark) => Math.abs(bookmark.line - place.line);
+    return list.inFile(place)
+        .filter(bookmark => bookmark.state === 'placed' && bookmark.group === list.activeGroup.id)
+        .reduce<Bookmark | undefined>(
+            (nearest, bookmark) => nearest === undefined || distance(bookmark) < distance(nearest) ? bookmark : nearest,
+            undefined
+        );
+}

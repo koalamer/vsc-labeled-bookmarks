@@ -156,6 +156,16 @@ export async function readOldData(
     };
 }
 
+export async function deleteOldData(state: KeyValueStore) {
+    for (let key of Object.values(oldKeys)) {
+        await state.update(key, undefined);
+    }
+}
+
+export function hasOldData(state: KeyValueStore): boolean {
+    return Object.values(oldKeys).some(key => state.get(key) !== undefined);
+}
+
 // A problem with old copies must not keep the bookmarks from being used.
 async function findCarryOver(
     storage: Storage, hasOwnData: boolean, options: OpenOptions

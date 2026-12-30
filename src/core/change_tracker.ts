@@ -49,6 +49,14 @@ export class ChangeTracker {
         this.subscription.dispose();
     }
 
+    // Whether an edit of the file could matter: it has bookmarks, or some could return to it.
+    public isConcerned(file: FileRef): boolean {
+        let history = this.histories.get(fileKey(file));
+        return this.deletedBlocks.length > 0
+            || this.list.inFile(file).length > 0
+            || history !== undefined && history.undo.length + history.redo.length > 0;
+    }
+
     // Handles one edit of an open file. The lines are those after the edit.
     public documentChanged(file: FileRef, changes: ReadonlyArray<TextChange>, lines: TextLines, kind: EditKind) {
         if (changes.length === 0) {

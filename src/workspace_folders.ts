@@ -1,3 +1,5 @@
+import { promises as fs } from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { BookmarkList } from './core/bookmark_list';
 import { OpenFolder, relativePath } from './core/locations';
@@ -10,6 +12,9 @@ export const ignoreCase = process.platform === 'win32' || process.platform === '
 export function getOpenFolders(): Array<OpenFolder> {
     return (vscode.workspace.workspaceFolders ?? []).map(({ name, uri }) => ({ name, uri: uri.toString() }));
 }
+
+// 'unknown' if it can't be checked now, for example because a disk or a remote folder can't be reached.
+export type FileCheck = 'ok' | 'missing' | 'outside' | 'unknown';
 
 // Turns locations into a folder with a relative path and back. Everything that needs a location uses this.
 export class WorkspaceFolders {
@@ -31,9 +36,39 @@ export class WorkspaceFolders {
     }
 
     // Undefined if the folder is missing or the path leads out of it.
-    // Symbolic links are not resolved: that has to be done before reading a file.
+    // Symbolic links are not resolved, see checkFile.
     public getUri(file: FileRef): vscode.Uri | undefined {
         return getUri(file, this.list.folders);
+    }
+
+    // As locate, but the path is empty for an open folder itself.
+    public locateFolder(uri: vscode.Uri): FileRef | undefined {
+        let folder = this.list.folders.find(folder => relativePath(folder.uri, uri.toString(), ignoreCase) === '');
+        return folder === undefined ? this.locate(uri) : { folder: folder.id, path: '' };
+    }
+
+    // To be called before a file is read. Symbolic links inside a folder can lead out of it.
+    public async checkFile(file: FileRef): Promise<FileCheck> {
+        let uri = this.getUri(file);
+        if (uri === undefined) {
+            return 'outside';
+        }
+        if (uri.scheme !== 'file') {
+            return (await findMissingFiles([file], this.list.folders))(file) ? 'missing' : 'ok';
+        }
+
+        let realPaths = new Map(await Promise.all(
+            this.list.folders.filter(folder => vscode.Uri.parse(folder.uri).scheme === 'file').map(async ({ id, uri }) =>
+                [id, await fs.realpath(vscode.Uri.parse(uri).fsPath).catch(() => undefined)] as const
+            )
+        ));
+        try {
+            let target = await fs.realpath(uri.fsPath);
+            return [...realPaths.values()].some(folder => folder !== undefined && isInside(target, folder)) ? 'ok' : 'outside';
+        } catch (error) {
+            let isGone = ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
+            return isGone && realPaths.get(file.folder) !== undefined ? 'missing' : 'unknown';
+        }
     }
 
     // As for bookmarks of a missing folder that was renamed or moved. Those whose file isn't there become dormant.
@@ -107,6 +142,11 @@ export async function findMissingFiles(
         }
     }));
     return file => missing.has(fileKey(file));
+}
+
+function isInside(target: string, folder: string): boolean {
+    let relative = path.relative(folder, target);
+    return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
 }
 
 function getUri(file: FileRef, folders: ReadonlyArray<Folder>): vscode.Uri | undefined {

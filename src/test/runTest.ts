@@ -16,6 +16,10 @@ async function main() {
 
 		// A separate profile makes it possible to run the tests while VSCode is in use
 		const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lbm-'));
+		// The trash doesn't work for temporary files
+		fs.mkdirSync(path.join(userDataDir, 'User'));
+		// eslint-disable-next-line @typescript-eslint/naming-convention
+		fs.writeFileSync(path.join(userDataDir, 'User', 'settings.json'), JSON.stringify({ 'files.enableTrash': false }));
 
 		// A workspace with a folder inside another one. The names have characters that are escaped in locations.
 		const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lbm-workspace-'));
@@ -31,6 +35,9 @@ async function main() {
 		await runTests({
 			extensionDevelopmentPath,
 			extensionTestsPath,
+			// for looking at what the extension saved
+			// eslint-disable-next-line @typescript-eslint/naming-convention
+			extensionTestsEnv: { LBM_USER_DATA_DIR: userDataDir },
 			version: process.env.VSCODE_VERSION, // the latest one if not set
 			launchArgs: [workspaceFile, '--user-data-dir', userDataDir, '--disable-extensions', '--skip-welcome', '--disable-workspace-trust']
 		});

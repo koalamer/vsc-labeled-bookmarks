@@ -1,0 +1,91 @@
+import * as vscode from 'vscode';
+import { GroupIcon, normalizeColor, Shape, vectorShapes } from '../core/model';
+
+const section = 'labeledBookmarks';
+const defaultColor = '00ddddff';
+
+export type LabelStyle = 'none' | 'bordered' | 'inverse';
+
+export interface NamedValue {
+    readonly name: string;
+    readonly value: string;
+}
+
+export interface SettingValues {
+    readonly colors: ReadonlyArray<NamedValue>; // never empty
+    readonly unicodeMarkers: ReadonlyArray<NamedValue>;
+    readonly defaultShape: Shape;
+    readonly overviewRulerLane: vscode.OverviewRulerLane | undefined;
+    readonly labelStyle: LabelStyle;
+    readonly storeLineText: boolean;
+}
+
+export class Settings {
+    public values = readSettings();
+    private readonly emitter = new vscode.EventEmitter<SettingValues>();
+    // Gives the values from before the change.
+    public readonly onDidChange = this.emitter.event;
+    private readonly subscription = vscode.workspace.onDidChangeConfiguration(event => {
+        if (event.affectsConfiguration(section)) {
+            let before = this.values;
+            this.values = readSettings();
+            this.emitter.fire(before);
+        }
+    });
+
+    public dispose() {
+        this.subscription.dispose();
+        this.emitter.dispose();
+    }
+
+    // The icon for a new group: the default shape, in the color that is used the least.
+    public newGroupIcon(groups: ReadonlyArray<GroupIcon>): GroupIcon {
+        let uses = (color: string) => groups.filter(group => group.color === color).length;
+        let color = this.values.colors.map(({ value }) => value).reduce(
+            (best, candidate) => uses(candidate) < uses(best) ? candidate : best
+        );
+        return { shape: this.values.defaultShape, color, unicodeMarker: '' };
+    }
+
+    public get defaultGroup(): { name: string } & GroupIcon {
+        return { name: 'default', ...this.newGroupIcon([]) };
+    }
+
+    // For when turning it off was cancelled.
+    public async turnOnLineText() {
+        let configuration = vscode.workspace.getConfiguration(section);
+        let isInWorkspace = configuration.inspect('storeLineText')?.workspaceValue !== undefined;
+        await configuration.update('storeLineText', true, !isInWorkspace);
+    }
+}
+
+function readSettings(): SettingValues {
+    let configuration = vscode.workspace.getConfiguration(section);
+    let colors = readPairs(configuration.get('colors')).map(({ name, value }) => ({ name, value: normalizeColor(value) }));
+    let lanes: { [name: string]: vscode.OverviewRulerLane | undefined } = {
+        center: vscode.OverviewRulerLane.Center,
+        full: vscode.OverviewRulerLane.Full,
+        left: vscode.OverviewRulerLane.Left,
+        right: vscode.OverviewRulerLane.Right,
+    };
+    let labelStyle = configuration.get<unknown>('lineEndLabelType');
+    return {
+        colors: colors.length > 0 ? colors : [{ name: 'teal', value: defaultColor }],
+        unicodeMarkers: readPairs(configuration.get('unicodeMarkers')),
+        defaultShape: vectorShapes.find(shape => shape === configuration.get('defaultShape')) ?? 'bookmark',
+        overviewRulerLane: lanes[configuration.get<string>('overviewRulerLane') ?? 'center'],
+        labelStyle: labelStyle === 'none' || labelStyle === 'inverse' ? labelStyle : 'bordered',
+        storeLineText: configuration.get('storeLineText') !== false,
+    };
+}
+
+// Entries that are not a pair of texts are left out.
+function readPairs(value: unknown): Array<NamedValue> {
+    return Array.isArray(value)
+        ? value.flatMap(entry =>
+            Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'string'
+                ? [{ name: entry[0], value: entry[1] }]
+                : []
+        )
+        : [];
+}

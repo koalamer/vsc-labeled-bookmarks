@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** the owner confirmed the plan on 2026-12-30. Steps 2 and 3 of the [plan](#plan) are done, on the branch `rewrite/2.0.0`. Continue with step 4, see [Notes for step 4](#notes-for-step-4).
+**Next action:** the owner confirmed the plan on 2026-12-30. Steps 2 to 4 of the [plan](#plan) are done, on the branch `rewrite/2.0.0`. Continue with step 5, see [Notes for step 5](#notes-for-step-5).
 
 ## Where things stand
 
@@ -93,7 +93,9 @@ Finished on 2026-12-30. The owner was interviewed about one component at a time,
 ### Testing facts in a real window
 The checks so far used a throwaway extension outside the repository, started with `--extensionDevelopmentPath`, a temporary `--user-data-dir` and `--extensions-dir`, and `--disable-workspace-trust`. Clear the `VSCODE_*` and `ELECTRON_RUN_AS_NODE` environment variables first. Results were read from a file the extension wrote. Screenshots and key presses went through `--remote-debugging-port`. VS Code 1.151.1 is in `.vscode-test/`. Other versions can be downloaded with `downloadAndUnzipVSCode` from `@vscode/test-electron`. A window opens for a few seconds.
 
-## Current design
+## Design of 1.1.x
+
+Removed in step 4. The code is on `release/1.1.12`.
 
 - `src/main.ts` holds nearly everything: state, edit tracking, commands, dialogs, decorations, settings and saving.
 - A bookmark is `fsPath`, line, column, optional label, trimmed line text and group. Paths are absolute.
@@ -224,7 +226,7 @@ Decided with the owner on 2026-12-30. Several cursors are reduced to a set of li
 
 - **Each line counts once,** however many cursors are on it. A selection over several lines counts as its first line.
 - **All lines are treated together,** for the active group. If any of them has no bookmark, add one to each of those and leave the others alone. Only if every line has one, remove them all. If some line has several, the removal popup appears once, listing the bookmarks of all the lines.
-- **Labeled bookmarks** follow the same rule. The label is asked for once, and every new bookmark gets it. The suggestion is the text selected at the main cursor. With `label@@group`, the lines are checked against that group.
+- **Labeled bookmarks** follow the same rule. The label is asked for once, and every new bookmark gets it. The suggestion is the text selected at the main cursor. With `label@@group`, the lines are checked against that group. **Once a label was typed, nothing is ever removed** (owner, 2026-12-30): if every line already has a bookmark of the group, the new ones are added beside them, except on lines where the group already has the same label.
 - **All other commands** use only the main cursor. Expanding the selection leaves just that one selection.
 
 ## Import and export
@@ -297,7 +299,7 @@ Checked on 2026-12-30 with screenshots on Linux, in 1.97.0 and 1.151.1, same res
 | Status bar | Icons from an icon font in the extension (`contributes.icons`), used as `$(name)`. Unicode markers work as plain text, and are shown that way. | No SVG. One color per status bar item, for icon and text together. |
 
 **Decided** (2026-12-30)
-- **Activity Bar icon:** an outline of the bookmark shape with the tighter corners and a letter B inside, with the line width of VS Code's own icons. It should stand apart by its shape, not by color or filling. Draft: [activity-bar-icon.svg](drafts/activity-bar-icon.svg), which the owner may still edit by hand. No such SVG exists in the storage branch or the history. The built-in bookmark icon's lines measure 1.5 pixels at the 24 pixels used there, in both versions.
+- **Activity Bar icon:** an outline of the bookmark shape with the tighter corners and a letter B inside, with the line width of VS Code's own icons. It should stand apart by its shape, not by color or filling. It is in [resources/activity_bar.svg](../resources/activity_bar.svg), which the owner may still edit by hand. No such SVG exists in the storage branch or the history. The built-in bookmark icon's lines measure 1.5 pixels at the 24 pixels used there, in both versions.
 - **Uncertain icon:** the group's icon with a "?" on a disc in the bottom right corner, for every shape, emoji included. The owner wanted the disc in VS Code's accent color, which can't be read (see below), so its color is fixed.
 - **Stacked icon:** gets the disc if any bookmark on the line with a visible icon is uncertain.
 - **Status bar:** two items beside each other, the icon in the group's color and the text in the normal color. Both open the group selection.
@@ -342,7 +344,7 @@ Work on the branch `rewrite/2.0.0`, made from `release/1.1.12`, which has the te
 1. **Safety net and tools.** Done.
 2. **Core without `vscode`:** bookmark list, data format, navigation order, icons, and the change tracker for typing, undo, and cut and paste. With the random edit test. **Done,** in `src/core/`. The old extension doesn't use it yet.
 3. **Folders and storage:** workspace folders, saving and loading, migration from 1.x, carry-over copy. Load data first, then create objects and register commands, so that no dummy classes are needed. **Done,** in `src/storage/`, `src/workspace_folders.ts` and `src/open_workspace.ts`. The old extension doesn't use it yet.
-4. **User interface:** decorations, tree view, status bar, commands, popups, settings, shortcuts. One decoration type per icon, with labels set per range through `renderOptions`. Replaces the old code, which is then removed. From here on the extension can be used daily.
+4. **User interface:** decorations, tree view, status bar, commands, popups, settings, shortcuts. One decoration type per icon, with labels set per range through `renderOptions`. Replaces the old code, which is then removed. From here on the extension can be used daily. **Done,** in `src/ui/`, `src/edit_events.ts` and `src/extension.ts`.
 5. **Outside changes:** git access, placement history, text search as the fallback, uncertain and dormant bookmarks.
 6. **Import and export.**
 7. **Release:** README, changelog, a check of the marketplace's handling of older VS Code versions, then the pre-release and 2.0.0.
@@ -355,47 +357,47 @@ Work on the branch `rewrite/2.0.0`, made from `release/1.1.12`, which has the te
 - Next and previous use the preview tab.
 - Toggling with several cursors treats all lines together.
 - Deleting a file keeps its bookmarks as dormant.
+- Files reached through a symbolic link that leads out of the open folders can't be bookmarked.
+- If a line has several bookmarks of the active group, all their labels are shown beside it.
 - "Clear failed jump flags" is gone.
 
 The development tools were upgraded before the rewrite (`f92c9a8`), and `npm audit` was clean on 2026-12-29. Held back on purpose:
 - TypeScript 5.9: `typescript-eslint` 8.79 doesn't support TypeScript 7.
 - `@vscode/test-electron` 3: version 4 needs Node 24.5.
-- `@types/node` 12: catches Node APIs that the oldest supported VS Code may lack. This needs `skipLibCheck`. Revisit when the minimum VS Code version changes.
+- `@types/node` 20 and `@types/vscode` 1.97: catch APIs that the oldest supported VS Code (1.97, with Node 20) may lack. Raised in step 4.
 - `overrides` in `package.json`: mocha 12 asks for vulnerable `glob` and `minimatch` versions. Remove once mocha updates.
 
-### Notes for step 4
-What steps 2 and 3 offer, and what is missing (2026-12-30):
+### Notes for step 5
+What the code offers after step 4, and what is missing (2026-12-30):
 
-**Starting**
-- `openWorkspace` (`src/open_workspace.ts`) loads everything and returns the list, the folders and the storage, together with what the user should be told or asked: `damaged`, `skipped`, `migration` (show it only if there were bookmarks) and `carryOver`. With `newer` or `failed`, nothing may be saved, so bookmarks are unavailable.
-- `deactivate()` has to **return** `storage.close()`, so that VS Code waits for the last save.
-- `onError` is called for every failed save. Don't show a message each time. Saving is tried again with the next change.
-- `list.missingFolders` are the folders to ask about, at start and after a change of folders.
+**Where things are**
+- `src/extension.ts` only creates the parts and connects them. If the data is newer or can't be loaded, every command just shows the reason.
+- `src/edit_events.ts` passes edits, renames and deletions to the tracker. It holds back a change that may be an outside one for up to 50 ms, see [What an outside change looks like](#what-an-outside-change-looks-like). Outside changes of open files arrive in the tracker with the kind `outside`: this is where git comes in. Every command calls `flush` first.
+- `src/ui/navigator.ts` opens files. `open` changes no bookmark, `goTo` and `step` make those of a missing file dormant.
+- `WorkspaceFolders.checkFile` has to be called before a file is read. It resolves symbolic links, and tells a missing file from a folder that can't be reached.
 
-**Bookmark list**
-- `onDidChange` gives the cause of each change: `user` is saved at once, `tracking` within one second. The active group is saved with the view settings, by the storage. The two hide switches are saved with `storage.saveView`.
-- `updateFolders` recognises folders by location, moves bookmarks between outer and inner folders, and forgets missing folders without bookmarks. `WorkspaceFolders` calls it when the folders change.
+**Missing for outside changes**
+- Files that are not open aren't checked yet: not at the start, not when opened, not before a jump, and not by the refresh command, which only redraws. So a bookmark can be on a wrong line after a change made while its file was closed.
+- Dormant bookmarks return only through undo, paste and "Move Bookmark to Cursor", not yet when their file comes back.
+- Migrated line numbers haven't been checked against the file yet. A tracked file without `contentId` was never checked, which can be the sign to compare the line text when it is opened.
+- With `storeLineText` off, `EditEvents.fillInLineText` trusts the saved line when a file is opened. It has to come after the check.
+- The setting `useGit` isn't declared yet. Add it to `restrictedConfigurations` too, and mention git in the description for untrusted workspaces.
 
-**Folders and prompts**
-- `WorkspaceFolders.locate` and `getUri` are the only way between locations and folder plus path. Never use `getWorkspaceFolder`.
-- Missing folder prompt: `WorkspaceFolders.moveMissingFolder` for "Move to another folder…", `BookmarkList.deleteMissingFolder` for "Delete". "Export and delete" needs step 6.
-- Carry-over prompt: `takeCarryOver` for "Copy bookmarks", `storage.carryOverAnswered` for "Start empty". Closing it needs no call. Several copies can be offered.
-- "Import bookmarks from the old version" can use `readOldData` with `BookmarkList.merge` and `updateFolders`. Deleting the old data isn't written yet.
-- Not written yet: telling two folders with the same name apart, as in `src (client)`.
+**For step 6**
+- "Export and delete" is missing from the question about a missing folder (`src/ui/prompts.ts`), and export and import from the menu of the tree view.
+- `parseBookmarks` and `parseTracking` skip invalid entries and count them. An import has to reject a file with any invalid entry.
+- The carry-over copy has no placement history (Claude, 2026-12-30), as that needs the combined file format. Bookmarks, dormant ones included, are complete.
 
-**Carry-over copy**
-- It has no placement history (Claude, 2026-12-30), as that needs the combined file format of step 6. Bookmarks, dormant ones included, are complete.
-- Not tried in a real window yet: adding a second folder, and saving an untitled workspace. Possible as soon as the new code is connected.
+**Choices made in step 4** (Claude, 2026-12-30)
+- Ticking bookmarks in a popup list and confirming deletes them without another question. Deleting groups with bookmarks, or several bookmarks of a file in the tree view, asks first.
+- Next and previous also have their shortcut when no editor is open, but not while the terminal has the focus.
+- Cancelling the question about deleting saved line text turns the setting on again.
 
-**Line text and files**
-- With `storeLineText` off, `lineText` is undefined after loading. It should be filled in when the file is opened, as cut and paste needs it. `storage.setStoreLineText(false)` removes the saved text of this workspace. Other workspaces lose theirs with their next save.
-- Migrated line numbers haven't been checked against the file yet. A tracked file without `contentId` was never checked, which can be the sign to compare the line text when it is opened (step 5).
-- `isSafeRelativePath` checks only the text of a path. Resolving symbolic links and checking that the result is inside the folder is still to be done where files are read. `findMissingFiles` only asks whether files exist.
-- `parseBookmarks` and `parseTracking` skip invalid entries and count them. An import has to reject a file with any invalid entry (step 6).
+**Tried in real windows** (Linux): adding a second folder with the carry-over question, and removing the first one with "Move to Another Folder…" (1.151.1). Icons, tree view, popups and status bar with screenshots (1.97.0 and 1.151.1). Not tried: saving an untitled workspace, light themes, remote windows.
 
-**Tests in 1.97:** Mocha 12 doesn't load there, as the Node in it can't `require()` ES modules. The window tests passed in 1.97.0 with Mocha 11 installed temporarily outside the repository. Decide by step 7 how to run them there regularly, for example by going back to Mocha 11.
+**Tests in 1.97:** Mocha 12 doesn't load there, as the Node in it can't `require()` ES modules. The window tests were run in 1.97.0 with Mocha 11 installed in a copy outside the repository. Decide by step 7 how to run them there regularly, for example by going back to Mocha 11.
 
-**Working with the owner:** ask before each commit and before starting a step. The owner tries things out in a real window from step 4 on, when the new code replaces the old.
+**Working with the owner:** ask before each commit and before starting a step. The owner tries things out in a real window from step 4 on.
 
 ### Check in a real VS Code window first
 - ~~Do gutter icons work from `data:` URIs?~~ **Yes,** so no icon files are needed. Checked on 2026-12-30 with screenshots on Linux, in 1.97.0 and 1.151.1: base64 and percent-encoded URIs, in the gutter and the tree view, including transparency and emoji. One decoration type with a different label per range (`renderOptions`) works too.
@@ -410,7 +412,7 @@ Built in step 2, in `src/core/line_edits.ts` (where lines go) and `src/core/chan
 - **The deleted text itself is not available:** a change event gives only its range and length (`rangeLength`), and [ADR 0004](adr/0004-translate-every-change-into-line-edits.md) rules out keeping old text. A cut block is recognised by its number of line breaks, and by each bookmark's line text at the same place in it, ignoring indentation. The 100 latest deleted blocks are remembered.
 - **Undo and redo:** one undo can take back several edits, and VS Code doesn't say which. So the bookmarks of a file are remembered before each edit (500 states per file), and undo returns to the latest state that fits: same number of lines, same line text, untouched bookmarks in the right place. Labels and groups changed since are kept, and what the user moved or deleted is not brought back. If nothing fits, an undo is handled like any other edit.
 - **An uncertain bookmark keeps the line text of its lost line,** so that a later search can still find it. The user interface should show the text of its present line instead.
-- **Still to do in step 4:** telling typing from outside changes, see [What an outside change looks like](#what-an-outside-change-looks-like). The tracker is told the kind of each edit.
+- **Typing or outside change:** decided in `src/edit_events.ts`, which tells the tracker the kind of each edit.
 
 ## Git awareness
 
@@ -821,8 +823,8 @@ Once letters on vector icons are gone, the `WithText` template and `gutter_icon_
 
 - Node 22 is installed through nvm and pinned in `.nvmrc`. If a shell can't find `node`, run `. ~/.nvm/nvm.sh` first. Node 22 support ends in April 2027.
 - `npm ci` installs the dependencies.
-- `npm run test:core`: fast tests of `src/core/` and `src/storage/`, without VS Code. 81 passing. If a random edit test fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` runs it for longer.
-- `npm run test:unit`: fast tests of the old code with a mocked API (`src/test/unit/`). 18 passing.
-- `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 6 passing. `VSCODE_VERSION=1.97.0` chooses a version, but see [Notes for step 4](#notes-for-step-4) about 1.97.
+- `npm run test:core`: fast tests of `src/core/` and `src/storage/`, without VS Code. 90 passing. If a random edit test fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` runs it for longer.
+- `npm run icon-font`: makes `resources/icons.ttf` from the shapes in `src/core/icons.ts`. Needed only after changing a shape.
+- `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 15 passing, in about 20 seconds. Leave the window in front, as undo, cut and paste need the keyboard focus. `VSCODE_VERSION=1.97.0` chooses a version, but see [Notes for step 5](#notes-for-step-5) about 1.97.
 - `npm run lint`: clean.
 - Not tested: Windows.

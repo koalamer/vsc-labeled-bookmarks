@@ -1,164 +1,90 @@
 import * as vscode from 'vscode';
-import { ExtensionContext } from 'vscode';
-import { Bookmark } from './bookmark';
-import { Main } from './main';
-import { BookmarkTreeView } from './tree_view/bookmark_tree_view';
-import { BookmarkTreeItem } from './tree_view/bookmark_tree_item';
+import { ChangeTracker } from './core/change_tracker';
+import { EditEvents } from './edit_events';
+import { OpenedWorkspace, openWorkspace } from './open_workspace';
+import { commandPrefix, Commands } from './ui/commands';
+import { EditorDecorations } from './ui/editor_decorations';
+import { Navigator } from './ui/navigator';
+import { Pickers } from './ui/pickers';
+import { Prompts } from './ui/prompts';
+import { Settings } from './ui/settings';
+import { StatusBar } from './ui/status_bar';
+import { BookmarkTreeView } from './ui/tree_view';
+import { ViewState } from './ui/view_state';
 
-let main: Main;
-let treeView: BookmarkTreeView;
+let close = async () => { };
 
-export function activate(context: ExtensionContext) {
-	treeView = new BookmarkTreeView();
-	main = new Main(context, treeView.refreshCallback.bind(treeView));
+export async function activate(context: vscode.ExtensionContext) {
+    let log = vscode.window.createOutputChannel('Labeled Bookmarks', { log: true });
+    let settings = new Settings();
+    context.subscriptions.push(log, settings);
 
-	let disposable: vscode.Disposable;
+    let wasSavingFailureShown = false;
+    let opened = await openWorkspace(context, {
+        defaultGroup: settings.defaultGroup,
+        storeLineText: settings.values.storeLineText,
+        onError: error => {
+            log.error('Saving or cleaning up failed: ' + describeError(error));
+            if (!wasSavingFailureShown) {
+                wasSavingFailureShown = true;
+                void vscode.window.showErrorMessage(
+                    'The bookmarks could not be saved. This is tried again with every change of a bookmark.'
+                );
+            }
+        },
+    });
 
-	disposable = vscode.commands.registerTextEditorCommand(
-		'vsc-labeled-bookmarks.toggleBookmark',
-		(textEditor) => main.editorActionToggleBookmark(textEditor)
-	);
-	context.subscriptions.push(disposable);
+    if (opened.result === 'ok') {
+        connect(context, opened, settings);
+        return;
+    }
 
-	disposable = vscode.commands.registerTextEditorCommand(
-		'vsc-labeled-bookmarks.toggleLabeledBookmark',
-		(textEditor) => main.editorActionToggleLabeledBookmark(textEditor)
-	);
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerTextEditorCommand(
-		'vsc-labeled-bookmarks.navigateToNextBookmark',
-		(textEditor) => main.editorActionnavigateToNextBookmark(textEditor));
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerTextEditorCommand(
-		'vsc-labeled-bookmarks.navigateToPreviousBookmark',
-		(textEditor) => main.editorActionNavigateToPreviousBookmark(textEditor));
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.navigateToBookmark',
-		() => main.actionNavigateToBookmark());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.navigateToBookmarkOfAnyGroup',
-		() => main.actionNavigateToBookmarkOfAnyGroup());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.selectGroup',
-		() => main.actionSelectGroup());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.addGroup',
-		() => main.actionAddGroup());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.deleteGroup',
-		() => main.actionDeleteGroup());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.setGroupIconShape',
-		() => main.actionSetGroupIconShape());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.setGroupIconColor',
-		() => main.actionSetGroupIconColor());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.deleteBookmark',
-		() => main.actionDeleteBookmark());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.toggleHideAll',
-		() => main.actionToggleHideAll());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.toggleHideInactiveGroups',
-		() => main.actionToggleHideInactiveGroups());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.clearFailedJumpFlags',
-		() => main.actionClearFailedJumpFlags());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.moveBookmarksFromActiveGroup',
-		() => main.actionMoveBookmarksFromActiveGroup());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerTextEditorCommand(
-		'vsc-labeled-bookmarks.expandSelectionToNextBookmark',
-		(textEditor) => main.actionExpandSelectionToNextBookmark(textEditor));
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerTextEditorCommand(
-		'vsc-labeled-bookmarks.expandSelectionToPreviousBookmark',
-		(textEditor) => main.actionExpandSelectionToPreviousBookmark(textEditor));
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.jumpToBookmark',
-		(bookmark: Bookmark, preview: boolean) => main.jumpToBookmark(bookmark, preview));
-	context.subscriptions.push(disposable);
-
-	vscode.window.onDidChangeActiveTextEditor(textEditor => {
-		main.updateEditorDecorations(textEditor);
-	});
-
-	vscode.workspace.onDidChangeTextDocument(textDocumentChangeEvent => {
-		main.onEditorDocumentChanged(textDocumentChangeEvent);
-	});
-
-	vscode.workspace.onDidRenameFiles(fileRenameEvent => {
-		main.onFilesRenamed(fileRenameEvent);
-	});
-
-	vscode.workspace.onDidDeleteFiles(fileDeleteEvent => {
-		main.onFilesDeleted(fileDeleteEvent);
-	});
-
-	vscode.workspace.onDidChangeConfiguration(() => {
-		main.readSettings();
-	});
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.refreshTreeView',
-		() => treeView.refreshCallback());
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.activateTreeItem',
-		(item: BookmarkTreeItem) => treeView.activateItem(item));
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.editTreeItem',
-		(item: BookmarkTreeItem) => treeView.editItem(item));
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.deleteTreeItem',
-		(item: BookmarkTreeItem) => treeView.deleteItem(item));
-	context.subscriptions.push(disposable);
-
-	disposable = vscode.commands.registerCommand(
-		'vsc-labeled-bookmarks.showTreeView',
-		() => treeView.show());
-	context.subscriptions.push(disposable);
-
-	treeView.init(main);
+    let reason = 'The bookmarks could not be loaded. Nothing was changed. Reload the window to try again.';
+    if (opened.result === 'newer') {
+        reason = 'The bookmarks of this workspace were saved by a newer version of Labeled Bookmarks. Update the extension to use them.';
+    } else {
+        log.error('Loading failed: ' + describeError(opened.error));
+    }
+    let showReason = () => { void vscode.window.showErrorMessage(reason); };
+    showReason();
+    void vscode.commands.executeCommand('setContext', 'labeledBookmarks.unavailable', opened.result);
+    for (let { command } of context.extension.packageJSON.contributes.commands as Array<{ command: string }>) {
+        if (command.startsWith(commandPrefix)) {
+            context.subscriptions.push(vscode.commands.registerCommand(command, showReason));
+        }
+    }
 }
 
-export function deactivate() {
-	main.saveState();
+// VS Code waits for the last save.
+export function deactivate(): Promise<void> {
+    return close();
+}
+
+function connect(context: vscode.ExtensionContext, workspace: OpenedWorkspace, settings: Settings) {
+    let { list, folders, storage } = workspace;
+    let view = new ViewState(list, storage);
+    let tracker = new ChangeTracker(list);
+    let decorations = new EditorDecorations(list, folders, settings, view);
+    let edits = new EditEvents(list, tracker, folders, document => decorations.linesChanged(document));
+    let navigator = new Navigator(list, folders, tracker, edits);
+    let pickers = new Pickers(list, folders, navigator);
+    let tree = new BookmarkTreeView(list, folders);
+    let prompts = new Prompts(workspace, settings);
+    let commands = new Commands({
+        list, folders, tracker, edits, navigator, pickers, settings, tree, view, state: context.workspaceState
+    });
+    context.subscriptions.push(
+        folders, view, tracker, decorations, edits, new StatusBar(list, view), tree, prompts, commands.register()
+    );
+    close = () => {
+        edits.flush();
+        return storage.close();
+    };
+    prompts.start();
+}
+
+// Messages can contain paths, which don't belong in a log.
+function describeError(error: unknown): string {
+    let { code, name } = error as { code?: unknown, name?: unknown } ?? {};
+    return String(code ?? name ?? 'unknown error');
 }

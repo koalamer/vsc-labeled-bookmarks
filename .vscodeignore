@@ -10,6 +10,6 @@ vsc-extension-quickstart.md
 eslint.config.mjs
 **/*.map
 **/*.ts
-resources/gutter_icons/*.svg
 docs/**
 GLOSSARY.md
+scripts/**
