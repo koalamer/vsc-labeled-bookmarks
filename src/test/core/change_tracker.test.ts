@@ -254,4 +254,21 @@ suite('change tracker', () => {
         doc.edit(change(8, 0, 8, 0, 'x\n'));
         assert.deepStrictEqual(causes, ['tracking3']);
     });
+
+    test('undoing an outside change restores what a later correction moved, but not what the user moved', () => {
+        let { list, tracker, doc, bookmarks: [first, second] } = setup(numberedLines(10), 3, 5);
+        doc.outside(change(2, 0, 6, 0, 'x\ny\nz\nL3b\nL5b\n'));
+        assert.strictEqual(state(list), '3:3? 5:5?');
+        tracker.correct(() => {
+            list.setPosition(first.id, { line: 5, lineText: 'L3b', uncertain: false });
+            list.setPosition(second.id, { line: 6, lineText: 'L5b', uncertain: false });
+        });
+        doc.undo();
+        assert.strictEqual(state(list), '3:3 5:5');
+        doc.redo();
+        assert.strictEqual(state(list), '3:5 5:6');
+        list.setPosition(second.id, { line: 0, lineText: 'L0' });
+        doc.undo();
+        assert.strictEqual(state(list), '5:0 3:3');
+    });
 });

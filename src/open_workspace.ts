@@ -111,7 +111,7 @@ export async function openWorkspace(context: Context, options: OpenOptions): Pro
 
 // Adds the bookmarks of a carry-over copy to the ones made since.
 export function takeCarryOver({ list, storage }: OpenedWorkspace, offer: CarryOverOffer) {
-    list.change('user', () => {
+    list.change('import', () => {
         list.merge(offer.data, ignoreCase);
         list.updateFolders(getOpenFolders(), ignoreCase);
     });

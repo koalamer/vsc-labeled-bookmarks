@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** the owner confirmed the plan on 2026-12-30. Steps 2 to 4 of the [plan](#plan) are done, on the branch `rewrite/2.0.0`. Continue with step 5, see [Notes for step 5](#notes-for-step-5).
+**Next action:** the owner confirmed the plan on 2026-12-30. Steps 2 to 5 of the [plan](#plan) are done, on the branch `rewrite/2.0.0`. Continue with step 6, see [Notes for step 6](#notes-for-step-6).
 
 ## Where things stand
 
@@ -345,7 +345,7 @@ Work on the branch `rewrite/2.0.0`, made from `release/1.1.12`, which has the te
 2. **Core without `vscode`:** bookmark list, data format, navigation order, icons, and the change tracker for typing, undo, and cut and paste. With the random edit test. **Done,** in `src/core/`. The old extension doesn't use it yet.
 3. **Folders and storage:** workspace folders, saving and loading, migration from 1.x, carry-over copy. Load data first, then create objects and register commands, so that no dummy classes are needed. **Done,** in `src/storage/`, `src/workspace_folders.ts` and `src/open_workspace.ts`. The old extension doesn't use it yet.
 4. **User interface:** decorations, tree view, status bar, commands, popups, settings, shortcuts. One decoration type per icon, with labels set per range through `renderOptions`. Replaces the old code, which is then removed. From here on the extension can be used daily. **Done,** in `src/ui/`, `src/edit_events.ts` and `src/extension.ts`.
-5. **Outside changes:** git access, placement history, text search as the fallback, uncertain and dormant bookmarks.
+5. **Outside changes:** git access, placement history, text search as the fallback, uncertain and dormant bookmarks. **Done,** in `src/git/`, `src/git_access.ts`, `src/file_checks.ts`, `src/core/file_diff.ts` and `src/core/placement_history.ts`.
 6. **Import and export.**
 7. **Release:** README, changelog, a check of the marketplace's handling of older VS Code versions, then the pre-release and 2.0.0.
 
@@ -367,21 +367,33 @@ The development tools were upgraded before the rewrite (`f92c9a8`), and `npm aud
 - `@types/node` 20 and `@types/vscode` 1.97: catch APIs that the oldest supported VS Code (1.97, with Node 20) may lack. Raised in step 4.
 - `overrides` in `package.json`: mocha 12 asks for vulnerable `glob` and `minimatch` versions. Remove once mocha updates.
 
-### Notes for step 5
-What the code offers after step 4, and what is missing (2026-12-30):
+### Notes for step 6
+What the code offers after step 5 (2026-12-30):
 
 **Where things are**
 - `src/extension.ts` only creates the parts and connects them. If the data is newer or can't be loaded, every command just shows the reason.
-- `src/edit_events.ts` passes edits, renames and deletions to the tracker. It holds back a change that may be an outside one for up to 50 ms, see [What an outside change looks like](#what-an-outside-change-looks-like). Outside changes of open files arrive in the tracker with the kind `outside`: this is where git comes in. Every command calls `flush` first.
-- `src/ui/navigator.ts` opens files. `open` changes no bookmark, `goTo` and `step` make those of a missing file dormant.
-- `WorkspaceFolders.checkFile` has to be called before a file is read. It resolves symbolic links, and tells a missing file from a folder that can't be reached.
+- `src/edit_events.ts` passes edits, renames and deletions on. It holds back a change that may be an outside one for up to 50 ms, see [What an outside change looks like](#what-an-outside-change-looks-like). Every command calls `flush` first.
+- `src/file_checks.ts` decides when a file is compared with its bookmarks, and applies the result. `check` returns when the bookmarks of a file are where they belong, `checkAll` runs at the start and with the refresh command.
+- `src/git/git.ts` runs the program, `src/git/git_file.ts` places bookmarks by their history, `src/git_access.ts` finds the program and checks trust and the setting. Only the last one uses `vscode`.
+- `src/core/file_diff.ts` reads diffs and follows lines through them. `src/core/placement_history.ts` records placements, and has the search by line text.
+- `src/ui/navigator.ts` opens files, and has them checked first. `WorkspaceFolders.checkFile` has to be called before a file is read.
 
-**Missing for outside changes**
-- Files that are not open aren't checked yet: not at the start, not when opened, not before a jump, and not by the refresh command, which only redraws. So a bookmark can be on a wrong line after a change made while its file was closed.
-- Dormant bookmarks return only through undo, paste and "Move Bookmark to Cursor", not yet when their file comes back.
-- Migrated line numbers haven't been checked against the file yet. A tracked file without `contentId` was never checked, which can be the sign to compare the line text when it is opened.
-- With `storeLineText` off, `EditEvents.fillInLineText` trusts the saved line when a file is opened. It has to come after the check.
-- The setting `useGit` isn't declared yet. Add it to `restrictedConfigurations` too, and mention git in the description for untrusted workspaces.
+**How checking works**
+- **Open files are followed:** after its first check, every edit moves the bookmarks along, so only the ones that an outside change touches are placed again. All others are compared by `contentId`.
+- **A tracked file without `contentId`** counts as never checked. `BookmarkList.forgetContent` causes that on purpose, for files that went missing and for imported bookmarks.
+- **Changes of the list have a third cause, `import`** (besides `user` and `tracking`): the positions come from elsewhere and have to be checked. The import of step 6 should use it. Positions with the cause `user` are recorded as confirmed.
+
+**Choices made in step 5** (Claude, 2026-12-30)
+- Files that git converts (Git LFS and other filters, `working-tree-encoding`) are handled without git, as their committed versions say nothing about lines.
+- Seeing a committed version doesn't remove the remembered uncommitted one, so that stashed changes are recognised when they come back.
+- If git can't place a bookmark for certain, but the last uncommitted version has become part of the repository, that one is compared too.
+- Moving a certain bookmark to another line by "Move Bookmark to Cursor" deletes its placement history, as that is about the earlier line. For an uncertain or dormant one the history is kept.
+- Renames are followed only within the same open folder.
+- Git may not fetch missing objects of a partial clone (`GIT_NO_LAZY_FETCH`), so that nothing uses the network.
+
+**Limits**
+- Turning git on or trusting the workspace records placements, but doesn't search again for bookmarks that became dormant or uncertain before. The next change of their file does.
+- Not tried: Windows, macOS, remote windows, very large repositories.
 
 **For step 6**
 - "Export and delete" is missing from the question about a missing folder (`src/ui/prompts.ts`), and export and import from the menu of the tree view.
@@ -395,7 +407,7 @@ What the code offers after step 4, and what is missing (2026-12-30):
 
 **Tried in real windows** (Linux): adding a second folder with the carry-over question, and removing the first one with "Move to Another Folder…" (1.151.1). Icons, tree view, popups and status bar with screenshots (1.97.0 and 1.151.1). Not tried: saving an untitled workspace, light themes, remote windows.
 
-**Tests in 1.97:** Mocha 12 doesn't load there, as the Node in it can't `require()` ES modules. The window tests were run in 1.97.0 with Mocha 11 installed in a copy outside the repository. Decide by step 7 how to run them there regularly, for example by going back to Mocha 11.
+**Tests in 1.97:** Mocha 12 doesn't load there, as the Node in it can't `require()` ES modules. The window tests were run in 1.97.0 with Mocha 11 installed in a copy outside the repository, the last time after step 5. Decide by step 7 how to run them there regularly, for example by going back to Mocha 11.
 
 **Working with the owner:** ask before each commit and before starting a step. The owner tries things out in a real window from step 4 on.
 
@@ -823,8 +835,8 @@ Once letters on vector icons are gone, the `WithText` template and `gutter_icon_
 
 - Node 22 is installed through nvm and pinned in `.nvmrc`. If a shell can't find `node`, run `. ~/.nvm/nvm.sh` first. Node 22 support ends in April 2027.
 - `npm ci` installs the dependencies.
-- `npm run test:core`: fast tests of `src/core/` and `src/storage/`, without VS Code. 90 passing. If a random edit test fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` runs it for longer.
+- `npm run test:core`: fast tests of `src/core/`, `src/storage/` and `src/git/`, without VS Code. The git tests need git and make temporary repositories. 113 passing. If a random edit test fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` runs it for longer.
 - `npm run icon-font`: makes `resources/icons.ttf` from the shapes in `src/core/icons.ts`. Needed only after changing a shape.
-- `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 15 passing, in about 20 seconds. Leave the window in front, as undo, cut and paste need the keyboard focus. `VSCODE_VERSION=1.97.0` chooses a version, but see [Notes for step 5](#notes-for-step-5) about 1.97.
+- `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 23 passing, in about 40 seconds. `TEST_FILE=file_checks` runs only the test files with this in their name; only `extension` and `edit_events` need the focus, so the others can run at the same time. Leave the window in front, as undo, cut and paste need the keyboard focus. `VSCODE_VERSION=1.97.0` chooses a version, but see [Notes for step 6](#notes-for-step-6) about 1.97.
 - `npm run lint`: clean.
 - Not tested: Windows.

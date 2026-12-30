@@ -185,7 +185,7 @@ export class Storage {
         if (!this.unsaved.bookmarks && !this.unsaved.tracking) {
             return;
         }
-        if (change.cause === 'user') {
+        if (change.cause !== 'tracking') {
             void this.flush();
         } else {
             this.timer ??= setTimeout(() => { void this.flush(); }, trackingDelay);

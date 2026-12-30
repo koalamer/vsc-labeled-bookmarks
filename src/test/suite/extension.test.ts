@@ -243,6 +243,26 @@ suite('Extension Test Suite', function () {
 		await run('deleteTreeItem', { kind: 'bookmark', bookmark: id });
 	});
 
+	test('next finds lines that were moved while their file was closed, and passes over those that are gone', async () => {
+		await goTo(3);
+		await run('toggleBookmark');
+		let other = await openFile('v.txt', 20);
+		other.selections = [8, 18].map(line => new vscode.Selection(line, 0, line, 0));
+		await run('toggleBookmark');
+		await sleep(700);
+		await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+		let changed = ['new', 'new', ...Array.from({ length: 12 }, (_, i) => 'line ' + i)];
+		fs.writeFileSync(other.document.uri.fsPath, changed.join('\n'));
+
+		editor = await vscode.window.showTextDocument(editor.document, { preview: false });
+		assert.strictEqual(await stepFrom(5, 'navigateToNextBookmark'), 10);
+		assert.ok(vscode.window.activeTextEditor?.document.fileName.endsWith('v.txt'));
+		await run('navigateToNextBookmark');
+		await sleep(300);
+		assert.ok(vscode.window.activeTextEditor?.document.fileName.endsWith('test.txt'));
+		await assertSaved(['test.txt 3 placed', 'v.txt 10 placed', 'v.txt 18 dormant'], ({ path, line, state }) => `${path} ${line} ${state}`);
+	});
+
 	test('files outside the open folders can\'t be bookmarked, not even through a link', async () => {
 		let outside = fs.mkdtempSync(path.join(os.tmpdir(), 'lbm-outside-'));
 		let file = path.join(outside, 'x.txt');

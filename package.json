@@ -22,9 +22,10 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Bookmarks work as usual. The workspace can't change whether the text of bookmarked lines is saved.",
+      "description": "Bookmarks work as usual. Git isn't used to keep them on their lines until the workspace is trusted, and the workspace can't change the settings about git and about saving the text of bookmarked lines.",
       "restrictedConfigurations": [
-        "labeledBookmarks.storeLineText"
+        "labeledBookmarks.storeLineText",
+        "labeledBookmarks.useGit"
       ]
     }
   },
@@ -369,6 +370,11 @@
           "type": "boolean",
           "default": true,
           "description": "Save the text of bookmarked lines with the bookmarks. It is shown in lists and helps to find a line again after a file was changed by another program. The text is saved to disk unencrypted. Turning this off also removes the text saved before."
+        },
+        "labeledBookmarks.useGit": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use git to keep bookmarks on their lines when files change outside the editor, for example after switching to another branch. Only commands that change nothing are run, and only in trusted workspaces. Needs VS Code's git extension."
         }
       }
     },
@@ -578,7 +584,7 @@
     "icon-font": "npm run compile && node scripts/make_icon_font.js",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src",
-    "test:core": "npm run compile && mocha --ui tdd \"out/test/{core,storage}/**/*.test.js\"",
+    "test:core": "npm run compile && mocha --ui tdd \"out/test/{core,storage,git}/**/*.test.js\"",
     "test": "node ./out/test/runTest.js"
   },
   "devDependencies": {

@@ -94,8 +94,7 @@ export class ChangeTracker {
             }
             for (let file of this.list.trackedFiles) {
                 if (isInPath(file, from)) {
-                    this.list.deleteTrackedFile(file);
-                    this.list.setTrackedFile({ ...file, ...movePath(file, from, to) });
+                    this.list.moveTrackedFile(file, movePath(file, from, to));
                 }
             }
         });
@@ -123,6 +122,7 @@ export class ChangeTracker {
         this.apply(() => {
             for (let bookmark of this.inPath(path)) {
                 this.list.setPosition(bookmark.id, { state: 'dormant', uncertain: false });
+                this.list.forgetContent(bookmark); // so that they return if the file does, even with the same content
             }
         });
         for (let key of [...this.histories.keys()]) {
@@ -130,6 +130,12 @@ export class ChangeTracker {
                 this.histories.delete(key);
             }
         }
+    }
+
+    // For positions that were found by comparing versions of a file. Undoing an edit from before still brings
+    // back the earlier ones, unlike after a move by the user.
+    public correct(action: () => void) {
+        this.apply(action);
     }
 
     private moveBookmarks(old: ReadonlyArray<Bookmark>, edit: LineEdit, lines: TextLines, kind: EditKind) {

@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import { ChangeTracker } from './core/change_tracker';
 import { EditEvents } from './edit_events';
+import { FileChecks } from './file_checks';
+import { GitAccess } from './git_access';
 import { OpenedWorkspace, openWorkspace } from './open_workspace';
 import { commandPrefix, Commands } from './ui/commands';
 import { EditorDecorations } from './ui/editor_decorations';
@@ -65,22 +67,30 @@ function connect(context: vscode.ExtensionContext, workspace: OpenedWorkspace, s
     let view = new ViewState(list, storage);
     let tracker = new ChangeTracker(list);
     let decorations = new EditorDecorations(list, folders, settings, view);
-    let edits = new EditEvents(list, tracker, folders, document => decorations.linesChanged(document));
-    let navigator = new Navigator(list, folders, tracker, edits);
+    let checks: FileChecks = new FileChecks(list, tracker, folders, new GitAccess(settings), () => edits.flush());
+    let edits = new EditEvents(tracker, folders, checks, document => decorations.linesChanged(document));
+    let navigator = new Navigator(list, folders, edits, checks);
     let pickers = new Pickers(list, folders, navigator);
     let tree = new BookmarkTreeView(list, folders);
     let prompts = new Prompts(workspace, settings);
     let commands = new Commands({
-        list, folders, tracker, edits, navigator, pickers, settings, tree, view, state: context.workspaceState
+        list, folders, tracker, edits, checks, navigator, pickers, settings, tree, view, state: context.workspaceState
     });
     context.subscriptions.push(
-        folders, view, tracker, decorations, edits, new StatusBar(list, view), tree, prompts, commands.register()
+        folders, view, tracker, decorations, edits, checks, new StatusBar(list, view), tree, prompts, commands.register()
     );
     close = () => {
         edits.flush();
+        checks.dispose();
         return storage.close();
     };
+    context.subscriptions.push(settings.onDidChange(({ useGit }) => {
+        if (settings.values.useGit && !useGit) {
+            void checks.checkAll();
+        }
+    }));
     prompts.start();
+    void checks.checkAll();
 }
 
 // Messages can contain paths, which don't belong in a log.

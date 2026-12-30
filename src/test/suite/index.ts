@@ -9,9 +9,9 @@ export function run(): Promise<void> {
 		color: true
 	});
 
-	// Add files to the test suite
+	// Add files to the test suite, only those whose name contains TEST_FILE if it is set
 	fs.readdirSync(__dirname)
-		.filter(f => f.endsWith('.test.js'))
+		.filter(f => f.endsWith('.test.js') && f.includes(process.env.TEST_FILE ?? ''))
 		.forEach(f => mocha.addFile(path.resolve(__dirname, f)));
 
 	return new Promise((c, e) => {

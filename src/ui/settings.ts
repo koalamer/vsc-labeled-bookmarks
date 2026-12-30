@@ -18,6 +18,7 @@ export interface SettingValues {
     readonly overviewRulerLane: vscode.OverviewRulerLane | undefined;
     readonly labelStyle: LabelStyle;
     readonly storeLineText: boolean;
+    readonly useGit: boolean;
 }
 
 export class Settings {
@@ -76,6 +77,7 @@ function readSettings(): SettingValues {
         overviewRulerLane: lanes[configuration.get<string>('overviewRulerLane') ?? 'center'],
         labelStyle: labelStyle === 'none' || labelStyle === 'inverse' ? labelStyle : 'bordered',
         storeLineText: configuration.get('storeLineText') !== false,
+        useGit: configuration.get('useGit') !== false,
     };
 }
 

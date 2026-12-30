@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
 import { BookmarkList } from '../core/bookmark_list';
-import { ChangeTracker } from '../core/change_tracker';
 import { Direction, expandSelection, findStop, NavigationScope, Place } from '../core/navigation';
 import { EditEvents } from '../edit_events';
+import { FileChecks } from '../file_checks';
 import { WorkspaceFolders } from '../workspace_folders';
 import { pathText } from './presentation';
 
@@ -14,7 +14,8 @@ export interface OpenMode {
 }
 
 export type OpenOutcome =
-    | { readonly result: 'ok' | 'missing' }
+    // 'dormant': the file is there, but not the line any more
+    | { readonly result: 'ok' | 'missing' | 'dormant' }
     | { readonly result: 'failed', readonly message: string };
 
 // Moves the cursor to bookmarks.
@@ -22,11 +23,12 @@ export class Navigator {
     constructor(
         private readonly list: BookmarkList,
         private readonly folders: WorkspaceFolders,
-        private readonly tracker: ChangeTracker,
-        private readonly edits: EditEvents
+        private readonly edits: EditEvents,
+        private readonly checks: FileChecks
     ) { }
 
-    // Goes to a bookmark without changing any, also if its file is missing.
+    // Goes to a bookmark. If its file is missing, no bookmark is changed. If the file changed since it was last
+    // seen, its bookmarks are placed first.
     public async open(id: string, mode: OpenMode): Promise<OpenOutcome> {
         let bookmark = this.list.getBookmark(id);
         let uri = bookmark === undefined ? undefined : this.folders.getUri(bookmark);
@@ -41,9 +43,12 @@ export class Navigator {
         }
         try {
             let document = await vscode.workspace.openTextDocument(uri);
-            // it may have changed while the file was opened
+            await this.checks.check(bookmark);
             this.edits.flush();
-            let { line, column } = this.list.getBookmark(id) ?? bookmark;
+            let { line, column, state } = this.list.getBookmark(id) ?? bookmark;
+            if (state === 'dormant' && bookmark.state === 'placed') {
+                return { result: 'dormant' };
+            }
             let position = document.validatePosition(new vscode.Position(line, column));
             let selection = new vscode.Range(position, position);
             let editor = await vscode.window.showTextDocument(document, { ...mode, selection });
@@ -57,9 +62,15 @@ export class Navigator {
     // For a bookmark the user chose. If its file is missing, the bookmarks in it become dormant.
     public async goTo(id: string, mode: OpenMode): Promise<boolean> {
         let outcome = await this.open(id, mode);
+        if (outcome.result === 'missing' && await this.fileIsMissing(id)) {
+            outcome = await this.open(id, mode);
+        }
         let bookmark = this.list.getBookmark(id);
-        if (outcome.result === 'missing' && bookmark !== undefined) {
-            this.tracker.pathDeleted(bookmark);
+        if (outcome.result === 'dormant' && bookmark !== undefined) {
+            void vscode.window.showWarningMessage(
+                `The bookmarked line was removed from ${pathText(this.list, bookmark)}. The bookmark is now in the Dormant section of the bookmark view.`
+            );
+        } else if (outcome.result === 'missing' && bookmark !== undefined) {
             void vscode.window.showWarningMessage(
                 `${pathText(this.list, bookmark)} doesn't exist any more. Its bookmarks are now in the Dormant section of the bookmark view.`
             );
@@ -78,10 +89,14 @@ export class Navigator {
                 return;
             }
             let outcome = await this.open(stop.bookmark.id, { preview: true });
-            if (outcome.result === 'missing') {
-                // on to the following one, as there is one less each time
-                this.tracker.pathDeleted(stop.bookmark);
-                continue;
+            if (outcome.result === 'missing' && await this.fileIsMissing(stop.bookmark.id)) {
+                outcome = await this.open(stop.bookmark.id, { preview: true });
+            }
+            if (outcome.result === 'missing' || outcome.result === 'dormant') {
+                if (this.list.getBookmark(stop.bookmark.id)?.state === 'placed') {
+                    return; // the file went missing again a moment ago
+                }
+                continue; // on to the following one, as there is one less each time
             }
             if (outcome.result === 'failed') {
                 void vscode.window.showWarningMessage(outcome.message);
@@ -135,6 +150,15 @@ export class Navigator {
         };
     }
 
+    // Makes the bookmarks of a missing file dormant, unless git says that it was renamed.
+    // Tells whether the bookmark still has a position.
+    private async fileIsMissing(id: string): Promise<boolean> {
+        let bookmark = this.list.getBookmark(id);
+        if (bookmark !== undefined) {
+            await this.checks.fileIsMissing(bookmark);
+        }
+        return this.list.getBookmark(id)?.state === 'placed';
+    }
 
     private nothingFound(scope: NavigationScope, hasDormant: boolean): string {
         return `No ${hasDormant ? 'bookmarks, only dormant ones,' : 'bookmarks'}`

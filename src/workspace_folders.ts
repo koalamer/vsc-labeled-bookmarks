@@ -83,7 +83,7 @@ export class WorkspaceFolders {
             }));
         let missing = await findMissingFiles(moved, this.list.folders);
 
-        return this.list.change('user', () => {
+        return this.list.change('import', () => {
             let leftOut = this.list.moveMissingFolder(id, to);
             for (let bookmark of moved) {
                 if (missing(bookmark) && this.list.getBookmark(bookmark.id) !== undefined) {

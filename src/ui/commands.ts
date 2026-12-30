@@ -4,6 +4,7 @@ import { ChangeTracker } from '../core/change_tracker';
 import { Bookmark, FileRef, Group, maxGroupNameLength, normalizeLineText } from '../core/model';
 import { linesForLabel, parseLabelInput, planToggle, suggestLabel, TogglePlan } from '../core/toggle';
 import { EditEvents } from '../edit_events';
+import { FileChecks } from '../file_checks';
 import { deleteOldData, hasOldData, readOldData } from '../open_workspace';
 import { KeyValueStore } from '../storage/storage';
 import { getOpenFolders, ignoreCase, WorkspaceFolders } from '../workspace_folders';
@@ -22,6 +23,7 @@ export interface CommandServices {
     readonly folders: WorkspaceFolders;
     readonly tracker: ChangeTracker;
     readonly edits: EditEvents;
+    readonly checks: FileChecks;
     readonly navigator: Navigator;
     readonly pickers: Pickers;
     readonly settings: Settings;
@@ -41,7 +43,7 @@ export class Commands {
     constructor(private readonly services: CommandServices) { }
 
     public register(): vscode.Disposable {
-        let { navigator, tree, view, list } = this.services;
+        let { navigator, tree, view, list, checks } = this.services;
         let all: { [name: string]: (...args: Array<any>) => unknown } = {
             toggleBookmark: () => this.toggleBookmark(),
             toggleLabeledBookmark: () => this.toggleLabeledBookmark(),
@@ -70,7 +72,10 @@ export class Commands {
             toggleHideInactiveGroups: () => view.toggle('hideInactiveGroups'),
 
             showTreeView: () => tree.show(navigator.getPlace()),
-            refreshTreeView: () => tree.refresh(),
+            refreshTreeView: async () => {
+                await checks.checkAll();
+                tree.refresh();
+            },
             activateTreeItem: (node?: TreeNode) => this.withGroup(node, group => list.setActiveGroup(group.id)),
             editTreeItem: (node?: TreeNode) => node?.kind === 'group'
                 ? this.withGroup(node, group => this.renameGroup(group))
@@ -278,7 +283,7 @@ export class Commands {
         }
     }
 
-    private async moveToCursor({ id }: Bookmark) {
+    private async moveToCursor({ id, state, uncertain }: Bookmark) {
         let { list } = this.services;
         let place = await this.getCursorLines();
         let editor = vscode.window.activeTextEditor;
@@ -287,20 +292,26 @@ export class Commands {
         }
         // the first one is that of the main cursor
         let [{ line, column, text }] = place.lines;
-        list.setPosition(id, { ...place.file, line, column, lineText: text, state: 'placed', uncertain: false });
+        list.change('user', () => {
+            // unless this corrects a position that was lost, it is about another line from now on
+            if (state === 'placed' && !uncertain) {
+                list.forgetPlacements(id);
+            }
+            list.setPosition(id, { ...place.file, line, column, lineText: text, state: 'placed', uncertain: false });
+        });
     }
 
     private async confirmPosition(bookmark: Bookmark) {
-        let { list, folders, edits } = this.services;
+        let { list, folders, checks } = this.services;
         let uri = folders.getUri(bookmark);
         if (uri === undefined || await folders.checkFile(bookmark) !== 'ok') {
             void vscode.window.showWarningMessage(`${pathText(list, bookmark)} is not available.`);
             return;
         }
         let document = await vscode.workspace.openTextDocument(uri);
-        edits.flush();
-        let line = list.getBookmark(bookmark.id)?.line;
-        if (line === undefined) {
+        await checks.check(bookmark);
+        let { line, state } = list.getBookmark(bookmark.id) ?? {};
+        if (line === undefined || state !== 'placed') {
             return;
         }
         if (line >= document.lineCount) {
@@ -451,7 +462,7 @@ export class Commands {
             return;
         }
         let { data, migration } = old;
-        let { added, alreadyPresent } = list.change('user', () => {
+        let { added, alreadyPresent } = list.change('import', () => {
             let result = list.merge(data, ignoreCase);
             list.updateFolders(getOpenFolders(), ignoreCase);
             return result;

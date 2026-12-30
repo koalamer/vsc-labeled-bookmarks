@@ -2,7 +2,7 @@ import { randomBytes } from 'crypto';
 import { isSameLocation, OpenFolder, outermostFolders, relativePath } from './locations';
 import {
     Bookmark, cleanText, FileRef, fileKey, FileVersion, Folder, Group, GroupIcon, isSafeRelativePath,
-    maxGroupNameLength, maxLabelLength, maxUnicodeMarkerLength, normalizeColor, rebasePath, TrackedFile
+    isSameFile, maxGroupNameLength, maxLabelLength, maxUnicodeMarkerLength, normalizeColor, rebasePath, TrackedFile
 } from './model';
 
 export interface ListData {
@@ -12,8 +12,9 @@ export interface ListData {
     readonly trackedFiles?: ReadonlyArray<TrackedFile>;
 }
 
-// What caused a change. The user's own actions are saved at once, tracking is saved with a delay.
-export type ChangeCause = 'user' | 'tracking';
+// What caused a change. 'import': the user brought bookmarks from elsewhere, whose lines weren't compared
+// with the files yet. Tracking is saved with a delay, everything else at once.
+export type ChangeCause = 'user' | 'import' | 'tracking';
 
 export interface ListChange {
     readonly cause: ChangeCause;
@@ -507,6 +508,38 @@ export class BookmarkList {
         });
     }
 
+    // For when a file was renamed. Its earlier versions keep their paths, unless they are of another folder.
+    public moveTrackedFile(from: FileRef, to: FileRef) {
+        let file = this.getTrackedFile(from);
+        if (file === undefined || isSameFile(from, to)) {
+            return;
+        }
+        this.deleteTrackedFile(from);
+        this.addTrackedFile({
+            ...file, folder: to.folder, path: to.path,
+            versions: from.folder === to.folder
+                ? file.versions
+                : file.versions.map(version => ({ ...version, path: to.path })),
+        });
+    }
+
+    // Makes sure that a file is compared with its bookmarks again, even if it looks unchanged.
+    public forgetContent(file: FileRef) {
+        let tracked = this.getTrackedFile(file);
+        if (tracked?.contentId !== undefined) {
+            this.setTrackedFile({ ...tracked, contentId: undefined });
+        }
+    }
+
+    // For a bookmark that the user moved to another line, which has nothing to do with the earlier one.
+    public forgetPlacements(id: string) {
+        for (let file of this.trackedFiles) {
+            if (file.placements.some(({ bookmark }) => bookmark === id)) {
+                this.setTrackedFile(withPlacements(file, file.placements.filter(({ bookmark }) => bookmark !== id)));
+            }
+        }
+    }
+
     private updateBookmark(id: string, values: Partial<Bookmark>) {
         let old = this.bookmarkMap.get(id);
         if (old === undefined) {
@@ -595,7 +628,9 @@ export class BookmarkList {
             let version = ids.get(placement.version);
             return version === undefined ? [] : [{ ...placement, version }];
         });
-        this.setTrackedFile({ ...known, versions, placements: [...known.placements, ...placements] });
+        // if the bookmarks belong to different contents, some of them have to be placed again
+        let contentId = known.contentId === file.contentId ? known.contentId : undefined;
+        this.setTrackedFile({ ...known, contentId, versions, placements: [...known.placements, ...placements] });
     }
 
     private forgetEmptyFolder(id: string) {
@@ -621,17 +656,21 @@ export class BookmarkList {
         });
     }
 
-    // A deleted bookmark takes its placement history with it.
+    // A deleted bookmark takes its placement history with it, and so does one that moved to another file.
     private pruneTracking() {
+        let files = new Set([...this.bookmarkMap.values()].map(fileKey));
         for (let [key, file] of this.trackedFileMap) {
-            let placements = file.placements.filter(placement => this.bookmarkMap.has(placement.bookmark));
-            if (placements.length === file.placements.length) {
+            let placements = file.placements.filter(({ bookmark }) => {
+                let known = this.bookmarkMap.get(bookmark);
+                return known !== undefined && isSameFile(known, file);
+            });
+            if (!files.has(key)) {
+                this.trackedFileMap.delete(key);
+            } else if (placements.length < file.placements.length) {
+                this.trackedFileMap.set(key, withPlacements(file, placements));
+            } else {
                 continue;
             }
-            let used = new Set(placements.map(placement => placement.version));
-            this.trackedFileMap.set(key, {
-                ...file, placements, versions: file.versions.filter(version => used.has(version.id))
-            });
             if (this.pending !== undefined) {
                 this.pending.tracking = true;
             }
@@ -665,6 +704,12 @@ export class BookmarkList {
             throw new Error('Group name is ' + problem);
         }
     }
+}
+
+// Leaves out the versions that no placement needs.
+function withPlacements(file: TrackedFile, placements: TrackedFile['placements']): TrackedFile {
+    let used = new Set(placements.map(({ version }) => version));
+    return { ...file, placements, versions: file.versions.filter(({ id }) => used.has(id)) };
 }
 
 function comparePaths(a: string, b: string): number {

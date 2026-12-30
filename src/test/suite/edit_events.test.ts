@@ -43,7 +43,11 @@ suite('Edit events', function () {
 		file = vscode.Uri.joinPath(folder, `events${fileCount++}.txt`);
 		fs.writeFileSync(file.fsPath, 'a\nb\nc\n');
 		editor = await vscode.window.showTextDocument(file, { preview: false });
-		events = new EditEvents(list, recorder as unknown as ChangeTracker, folders, () => { });
+		events = new EditEvents(recorder as unknown as ChangeTracker, folders, {
+			documentChanged: (_document, _file, _changes, _lines, _isOutside, action) => action(),
+			updateContentIds: () => { },
+			checkBelow: () => { },
+		}, () => { });
 	});
 
 	teardown(async () => {
