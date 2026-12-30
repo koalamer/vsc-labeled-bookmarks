@@ -11,6 +11,7 @@ import { FileChecks, GitSource } from '../../file_checks';
 import { GitAccess } from '../../git_access';
 import { Settings } from '../../ui/settings';
 import { WorkspaceFolders } from '../../workspace_folders';
+import { removeFolder } from './remove';
 
 // Runs in a real window with the git that VS Code found, but with a bookmark list of its own.
 suite('Files changed by other programs', function () {
@@ -110,7 +111,7 @@ suite('Files changed by other programs', function () {
 		close();
 		settings.dispose();
 		await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
-		fs.rmSync(directory, { recursive: true, force: true });
+		await removeFolder(directory);
 	});
 
 	test('switching branches with the file open', async () => {

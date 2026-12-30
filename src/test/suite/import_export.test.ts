@@ -15,6 +15,7 @@ import { Navigator } from '../../ui/navigator';
 import { Pickers } from '../../ui/pickers';
 import { Settings } from '../../ui/settings';
 import { WorkspaceFolders } from '../../workspace_folders';
+import { removeFolder } from './remove';
 
 const dialogs = [
 	'showQuickPick', 'showOpenDialog', 'showSaveDialog', 'showInformationMessage', 'showWarningMessage', 'showErrorMessage'
@@ -60,11 +61,11 @@ suite('Export and import', function () {
 		}
 	});
 
-	teardown(() => {
+	teardown(async () => {
 		Object.assign(window, originals);
 		parts.forEach(part => part.dispose());
-		fs.rmSync(directory, { recursive: true });
-		fs.rmSync(outside, { recursive: true });
+		await removeFolder(directory);
+		await removeFolder(outside);
 	});
 
 	function open() {
@@ -132,7 +133,8 @@ suite('Export and import', function () {
 			return saveFile();
 		}];
 		await first.exporter.exportBookmarks();
-		assert.strictEqual(path.dirname(suggested), os.homedir());
+		// VS Code writes drive letters in lower case
+		assert.strictEqual(path.dirname(suggested), vscode.Uri.file(os.homedir()).fsPath);
 		assert.deepStrictEqual(messages.splice(0), ['Exported 2 bookmarks.']);
 		assert.strictEqual(first.values.get('labeledBookmarks.exportDirectory'), vscode.Uri.file(outside).toString());
 

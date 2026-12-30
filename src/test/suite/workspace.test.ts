@@ -5,6 +5,8 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { OpenedWorkspace, openWorkspace, takeCarryOver } from '../../open_workspace';
 import { CarryOver } from '../../storage/carry_over';
+import { ignoreCase } from '../../workspace_folders';
+import { removeFolder } from './remove';
 
 const icon = { shape: 'bookmark', color: '00ddddff', unicodeMarker: '' } as const;
 
@@ -31,7 +33,7 @@ suite('Opening a workspace', function () {
 			folders.dispose();
 			await storage.close();
 		}
-		fs.rmdirSync(directory, { recursive: true });
+		await removeFolder(directory);
 	});
 
 	async function open(): Promise<OpenedWorkspace> {
@@ -106,7 +108,7 @@ suite('Opening a workspace', function () {
 	test('taking over the bookmarks of a folder that was open alone', async () => {
 		let inner = { name: 'inner', uri: vscode.Uri.joinPath(outer.uri, 'inner').toString() };
 		let copy = new CarryOver(path.join(directory, 'global', 'carry-over'), {
-			folders: [inner], workspaceFile: undefined, isUntitled: false, ignoreCase: false
+			folders: [inner], workspaceFile: undefined, isUntitled: false, ignoreCase
 		});
 		await copy.save(JSON.stringify({
 			format: 'labeled-bookmarks', version: 1,

@@ -40,7 +40,7 @@ Press `F5` in VS Code. This compiles the code, keeps watching for changes, and o
 
 **Random edits:** one of the fast tests makes random edits. If it fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` makes it run longer.
 
-**On GitHub,** [tests.yml](.github/workflows/tests.yml) runs everything on Linux, Windows and macOS, in VS Code 1.97.0 and the latest version. It runs for pull requests, and for pushes to `main` and `rewrite/` branches. Please run the tests yourself before opening a pull request, too.
+**On GitHub,** [tests.yml](.github/workflows/tests.yml) runs everything on Linux, Windows and macOS, in VS Code 1.97.0 and the latest version. It runs for pull requests, and for pushes to `main`. Please run the tests yourself before opening a pull request, too.
 
 ## Where things are
 

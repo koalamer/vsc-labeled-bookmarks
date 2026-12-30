@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { focusEditor } from './focus';
+import { removeFolder } from './remove';
 
 interface SavedBookmark {
 	id: string;
@@ -279,6 +280,6 @@ suite('Extension Test Suite', function () {
 		await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
 		editor = await vscode.window.showTextDocument(editor.document, { preview: false });
 		fs.unlinkSync(link);
-		fs.rmSync(outside, { recursive: true });
+		await removeFolder(outside);
 	});
 });

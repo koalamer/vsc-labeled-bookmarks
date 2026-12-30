@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main, 'rewrite/**']
+    branches: [main] # other branches are tested by their pull requests
   pull_request:
   workflow_dispatch:
 
