@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** continue the [planning interview](#planning-interview) with the user interface component, from Q75. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
+**Next action:** continue the [planning interview](#planning-interview) with the test plan, from Q81. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
 
 ## Where things stand
 
@@ -62,15 +62,11 @@ The reasons are in the ADRs. Later sections of this document hold the details.
 
 ## Open decisions
 
-The recommendations are Claude's, not the owner's.
-
-1. **[Commands and settings](#commands-and-settings-proposal):** is the proposal right?
-
-Still to be detailed: the components not marked as done in the [planning interview](#planning-interview), and the test plan.
+Still to be detailed: the test plan.
 
 ## Planning interview
 
-The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Q1 to Q74 are answered.
+The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Q1 to Q80 are answered.
 
 **How it works**
 - Questions come in rounds and are numbered through the whole interview. Each has a recommended answer that a "yes" accepts.
@@ -87,14 +83,14 @@ The owner is being interviewed about one component at a time, with the `grill-wi
 | Data format, storage | Done |
 | Change tracker, git access | Done |
 | Navigation | Done |
-| Import/export | All questions answered, summary not confirmed yet |
+| Import/export | Done |
 | Icons | Done |
-| User interface | Not discussed, includes the [commands and settings](#commands-and-settings-proposal) proposal |
+| User interface | All questions answered, summary not confirmed yet |
 
 ### Open questions
 The recommendations are Claude's.
 
-None recorded. Next: the summary of import/export, then the user interface.
+None recorded. Next: the summary of the user interface, then the test plan.
 
 ### Testing facts in a real window
 The checks so far used a throwaway extension outside the repository, started with `--extensionDevelopmentPath`, a temporary `--user-data-dir` and `--extensions-dir`, and `--disable-workspace-trust`. Clear the `VSCODE_*` and `ELECTRON_RUN_AS_NODE` environment variables first. Results were read from a file the extension wrote. Screenshots and key presses went through `--remote-debugging-port`. VS Code 1.151.1 is in `.vscode-test/`. Other versions can be downloaded with `downloadAndUnzipVSCode` from `@vscode/test-electron`. A window opens for a few seconds.
@@ -225,7 +221,7 @@ Worked out with the owner on 2026-12-30. Final: the owner confirmed the summary.
 
 ## Import and export
 
-Worked out with the owner on 2026-12-30. For the file, see [Storage format](#storage-format).
+Worked out with the owner on 2026-12-30. Final: the owner confirmed the summary. For the file, see [Storage format](#storage-format).
 
 **Export**
 - **Steps,** in VS Code's own popups: groups, then folders (each all ticked at first, and skipped if there is only one), then with or without line text, then the save dialog. The line text step notes that exports contain file names, labels and single lines of source code.
@@ -606,9 +602,9 @@ VS Code also logs a warning when an extension's `workspaceState` exceeds 512 KB,
 - Old line numbers may already be wrong. When the file is first opened, trust the line only if its text matches the saved `lineText`; otherwise look for the nearest line with that text, and keep the old line if there is none. Record placements only from then on.
 - Group icon letters on vector shapes are ignored.
 
-## Commands and settings (proposal)
+## Commands and settings
 
-Not yet seen by the owner.
+Accepted by the owner on 2026-12-30.
 
 **Keep,** with the same command ids and shortcuts (apart from the [prefix](#prefix)), so that users' own key bindings go on working: toggle bookmark, toggle labeled bookmark, navigate to bookmark (active group and any group), next and previous bookmark, expand selection to next and previous, delete bookmark, select / add / delete group, set group icon shape and color, move bookmarks, hide all, hide inactive groups, show tree view, refresh tree view, and the tree item actions.
 
@@ -637,7 +633,16 @@ Not yet seen by the owner.
 - `labeledBookmarks.storeLineText` (default `true`): save the text of bookmarked lines. List it under `restrictedConfigurations`, so that an untrusted workspace can't turn it back on.
 - `labeledBookmarks.useGit` (default `true`): allow running git in trusted workspaces. Restricted in the same way.
 
-**Tree view:** the three existing sections (Active Group, Inactive Groups, By File), plus a collapsed Dormant section, with a faded icon and the word "dormant".
+## User interface
+
+Worked out with the owner on 2026-12-30. For icons, see [Icons](#icons).
+
+- **Tree view:** the three existing sections (Active Group, Inactive Groups, By File), plus a Dormant section.
+- **Dormant section:** group, then file, then bookmark, with the last known line numbers, faded icons and the word "dormant". Starts collapsed, hidden while empty. A button in its title clears all dormant bookmarks, after asking.
+- **Right-click menu** in the tree view with all actions. "Move bookmark to cursor" and "Confirm position" are only there, the latter only for uncertain bookmarks. The buttons on the rows stay as they are. Export and import are in the "…" menu at the top of the view.
+- **Deleting a file's bookmarks** in the tree view asks first if there is more than one, with their number.
+- **Hidden icons:** the status bar shows a small crossed-out eye beside the group's name while all icons, or those of inactive groups, are hidden. The tooltip says which.
+- **Dialogs that need an answer** appear only before deleting several bookmarks at once, before deleting the 1.x data or stored line text, and for the import preview. Everything else is a normal notification, including the migration message and the missing folder question. "Nothing to go to" is a status bar message.
 
 ## Releasing the rewrite
 
