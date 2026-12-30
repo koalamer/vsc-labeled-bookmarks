@@ -63,7 +63,7 @@ A folder that has bookmarks in the bookmark list but is no longer part of the wo
 _Avoid_: Removed folder, orphan
 
 **Carry-over copy**:
-A copy of a single-folder workspace's bookmarks, kept so that they can be brought along when adding a second folder makes VS Code switch to a new workspace.
+A copy of the bookmarks of a single-folder or untitled workspace, kept so that they can be brought along when adding a second folder or saving the workspace to a file makes VS Code switch to a new workspace.
 _Avoid_: Extra copy, backup, export
 
 ### Keeping bookmarks in place

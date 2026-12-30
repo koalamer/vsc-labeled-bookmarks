@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** continue the [planning interview](#planning-interview) with the test plan, from Q81. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
+**Next action:** continue the [planning interview](#planning-interview) at Q87, about several cursors. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
 
 ## Where things stand
 
@@ -21,7 +21,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 This document is committed on `release/1.1.12`, after the commits listed above. It is not part of the extension package.
 
-Left for the owner to release 1.1.12: try the extension (F5), especially renaming and deleting a folder that has bookmarks in it; push; merge; publish. The changelog date is 2026-12-29.
+Left for the owner to release 1.1.12: try the extension (F5), especially renaming and deleting a folder that has bookmarks in it; merge; build the VSIX file and publish it by hand. Pushing isn't possible at the moment, see [Releasing the rewrite](#releasing-the-rewrite). The changelog date is 2026-12-29.
 
 ## Decisions
 
@@ -45,7 +45,7 @@ The reasons are in the ADRs. Later sections of this document hold the details.
 - **Minimum VS Code version:** raise to 1.97. First decided for `DocumentPasteEditProvider`, which is no longer needed. Kept on 2026-12-30, because all checks in real windows were made there. Users of older versions stay on 1.1.x.
 - **Single-letter labels:** remove the special handling (uniqueness, relocation), so that all labels are generic. The owner never used it. Existing ones become ordinary labels. Needs a changelog entry.
 - **Letters on icons:** remove them from vector shapes. Unicode markers stay as they are; circled letters can replace the old look. The command to set a group's icon character is dropped from the adoption list.
-- **Dormant bookmarks** are shown in a collapsed section of the tree view, and visually marked if possible. *Proposed by Claude, no objection:* navigation skips them.
+- **Dormant bookmarks** are shown in a collapsed section of the tree view, and visually marked if possible. Navigation skips them.
 - **Adoption list:** confirmed. Later ideas are treated as new features.
 - **Multi-folder workspaces must be supported,** including two git worktrees of one repository on different branches. The original design didn't handle this.
 - **No separate copy command** for worktrees or added folders: exports include the placement history, so export and import do it as well.
@@ -62,11 +62,11 @@ The reasons are in the ADRs. Later sections of this document hold the details.
 
 ## Open decisions
 
-Still to be detailed: the test plan.
+Only the [open questions](#open-questions) of the planning interview.
 
 ## Planning interview
 
-The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Q1 to Q80 are answered.
+The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Q1 to Q86 are answered.
 
 **How it works**
 - Questions come in rounds and are numbered through the whole interview. Each has a recommended answer that a "yes" accepts.
@@ -85,12 +85,18 @@ The owner is being interviewed about one component at a time, with the `grill-wi
 | Navigation | Done |
 | Import/export | Done |
 | Icons | Done |
-| User interface | All questions answered, summary not confirmed yet |
+| User interface | Done |
+| Tests, release | Done, see [Test plan](#test-plan) and [Releasing the rewrite](#releasing-the-rewrite) |
+| Several cursors | Added by the owner on 2026-12-30, Q87 to Q90 are open |
 
 ### Open questions
 The recommendations are Claude's.
 
-None recorded. Next: the summary of the user interface, then the test plan.
+- **Q87, toggling with several cursors.** *Recommended:* count each line once. If any of the lines has no bookmark in the active group, add one to each of those. Only if all have one, remove them.
+- **Q88, toggling a labeled bookmark with several cursors.** *Recommended:* the same rule, asking once for a label that all new bookmarks get.
+- **Q89, other commands with several cursors.** *Recommended:* only the main cursor counts.
+- **Q90, fix in 1.1.12.** *Recommended:* yes, but only the part that counts each line once.
+- **Q91, repository.** *Recommended:* unarchive the existing one on GitHub instead of deleting it.
 
 ### Testing facts in a real window
 The checks so far used a throwaway extension outside the repository, started with `--extensionDevelopmentPath`, a temporary `--user-data-dir` and `--extensions-dir`, and `--disable-workspace-trust`. Clear the `VSCODE_*` and `ELECTRON_RUN_AS_NODE` environment variables first. Results were read from a file the extension wrote. Screenshots and key presses went through `--remote-debugging-port`. VS Code 1.151.1 is in `.vscode-test/`. Other versions can be downloaded with `downloadAndUnzipVSCode` from `@vscode/test-electron`. A window opens for a few seconds.
@@ -110,6 +116,7 @@ Leftover bookmarks after file or folder deletion; folder rename affecting simila
 ### Still wrong in 1.1.12
 - Bookmarks drift after git operations and other outside changes. See [Git awareness](#git-awareness).
 - `Uri.file(fsPath)` is used for navigation, so bookmarks in untitled or virtual files can't be jumped to.
+- Several cursors: `editorActionToggleBookmark` toggles once per cursor, so an even number of cursors on one line changes nothing. A labeled bookmark is only added at the main cursor.
 - Only the `git` scheme is ignored. Read-only copies from other extensions may still move bookmarks.
 - A labeled bookmark deleted while its icon is still being created leaks one decoration.
 - The save in `deactivate()` has no effect, see [Saving at shutdown](#saving-at-shutdown). Also, the event listeners in `extension.ts` are not added to `context.subscriptions`.
@@ -343,7 +350,7 @@ The development tools were upgraded before the rewrite (`f92c9a8`), and `npm aud
 ### Check in a real VS Code window first
 - ~~Before step 2: do gutter icons work from `data:` URIs?~~ **Yes,** so no icon files are needed. Checked on 2026-12-30 with screenshots on Linux, in 1.97.0 and 1.151.1: base64 and percent-encoded URIs, in the gutter and the tree view, including transparency and emoji. One decoration type with a different label per range (`renderOptions`) works too.
 - Before step 2: does a bookmark icon still keep a breakpoint from being placed by mouse click? "Hide all" stays either way, but the README note may be outdated.
-- Before step 4: is `document.isDirty` a reliable sign of an outside change, also after undoing back to the saved state?
+- ~~Before step 4: is `document.isDirty` a reliable sign of an outside change?~~ **Not by itself,** see [What an outside change looks like](#what-an-outside-change-looks-like).
 - Before step 5: in what order do file changes and git events arrive on checkout?
 
 ### Edit tracking design
@@ -392,7 +399,7 @@ Tried in a throwaway repository, bookmark on a line of one branch, switching to 
 
 So the ancestor goes first, and the direct comparison is still needed as a fallback.
 
-Refinements (the first is decided, the others are proposals the owner hasn't objected to):
+Refinements, all confirmed by the owner:
 - **Identify versions by git blob id as well as commit.** Many commits share the same version of a file, so 20 entries reach much further. The blob id also stayed the same when a commit was rewritten, as a rebase does.
 - **Derive from confirmed placements where possible,** so that small errors don't add up. When the list is full, drop derived entries first.
 - **Limit of 20,** as a constant and not a setting.
@@ -438,7 +445,17 @@ Tested on 2026-12-30 in 1.97.0 and 1.151.1 on Linux, with a 100-line file open a
 | File not open | No event (known from the API, not part of this test) |
 
 - The change carries the new text, but of the old text only its length. So lines outside the block are always exact, and inside it the old text is needed from elsewhere.
-- `document.isDirty` was `false` in every outside change. An edit made in the editor should normally leave it `true`, apart from undoing back to the saved state (not tested).
+- `document.isDirty` alone doesn't tell an outside change from typing, see below.
+
+**Telling outside changes from typing,** tested on 2026-12-30 in 1.97.0 and 1.151.1 on Linux, same results. `isDirty` still has its old value when a change is reported. If the edit changes it, a second event without any changes follows:
+
+| Action | `isDirty` with the change | `reason` | Event after it |
+|---|---|---|---|
+| First edit in a saved file | `false` | none | No changes, `isDirty` is `true` |
+| Outside change, or reverting the file | `false` | none | None, or one with `isDirty` still `false` |
+| Undo or redo | Old value | Undo or redo | Only if `isDirty` changes |
+
+So a change with `isDirty` `false` and no `reason` is an outside change only if no event with `isDirty` `true` follows. The tracker has to hold back that decision briefly, and must not make a bookmark dormant or delete it before. How long to wait was not measured. Edits in an already unsaved file weren't recorded separately.
 
 **`git diff HEAD` with uncommitted lines,** tried in a throwaway repository: a bookmark on a committed line was found exactly after an outside change, although the file had uncommitted lines before. Uncommitted lines only show up as a block of added lines, so git gives the place of the block but not which line in it was bookmarked.
 
@@ -466,7 +483,7 @@ Changes with the same shift everywhere already work by luck, so tests need uneve
 
 **Today:** paths are absolute and nothing in `src/` looks at workspace folders, apart from shortened paths for display. Bookmarks do work in several folders at once, but break when a folder moves. The storage branch only used folders for exports, replacing them with `@FOLDER1`, `@FOLDER2`.
 
-**Proposal** (the owner has not objected)
+**Decided** (confirmed by the owner on 2026-12-30)
 - A bookmark stores a folder reference and a path relative to it. For nested folders, use the outermost ([ADR 0009](adr/0009-outermost-folder-owns-the-bookmark.md)). Files outside every folder can't be bookmarked.
 - Each folder gets a generated id, with its name and location stored beside it. Names alone aren't enough, as two folders can share one.
 - Groups span all folders. The tree view and pickers show the folder name when there is more than one folder.
@@ -486,18 +503,19 @@ Tried in VS Code 1.151.1 on Linux with a throwaway extension that counts in `wor
 | Empty window | Same as a single file |
 | Folder, then a second folder added | Extensions restart as an untitled workspace with **empty** storage. The folder's own storage stays, and is used when the folder is opened alone. |
 | Second folder removed again | Still the untitled workspace, with its own storage. Does **not** go back to the first folder's storage. |
+| Untitled workspace saved to a file | New storage id, and **empty** storage: both `workspaceState` and the files in `storageUri` are gone (1.97.0 and 1.151.1) |
 | First folder opened alone afterwards | Its original data, without anything added in the untitled workspace |
 
 When the first of two folders was removed, the change event did fire, and extensions were restarted right after. The typings say it doesn't fire, so don't rely on either: compare the folder list at every start as well.
 
-Not tried: a window restored by VS Code after a restart, and saving an untitled workspace to a file.
+Not tried: a window restored by VS Code after a restart.
 
 ### Adding a folder
 Adding a second folder to a plain folder window moves it to a new workspace with empty storage. This already affects 1.1.x. Extensions are restarted, so **nothing in memory survives**, and the API can't read the earlier storage. Only a copy kept elsewhere can bring the bookmarks along.
 
 **The carry-over copy**
-- Kept in the extension's own global storage folder (`globalStorageUri`), in the normal storage format, one file per folder.
-- Only for windows with a plain folder. Workspaces that already have their own storage kept it when a folder was removed. Adding a third folder is expected to work the same, but wasn't tried.
+- Kept in the extension's own global storage folder (`globalStorageUri`), in the normal storage format, one file per folder or untitled workspace.
+- Only for windows with a plain folder, and for untitled workspaces (see the end of this section). Saved workspaces that already have their own storage kept it when a folder was removed. Adding a third folder is expected to work the same, but wasn't tried.
 - Updated with every save, as there is no warning before the restart.
 - A second place on disk that holds line text. Deleting bookmarks, turning off line text and deleting old data must all update it, and the README must mention it.
 - A file operation outside the workspace folders, limited to the extension's own folder and to file names it generates. Its content is checked like an import.
@@ -513,7 +531,7 @@ Adding a second folder to a plain folder window moves it to a new workspace with
 
 **Storage writes are not suspended** while waiting for the answer. The new workspace has its own storage and its own bookmarks, so writing there can't damage the earlier set. Keeping things in memory only would lose new bookmarks at the next restart, which adding or removing a folder can cause. Only the answer decides whether the earlier bookmarks are copied. The copy of the first folder is never written from the new workspace.
 
-To check: saving an untitled workspace to a file may change the storage again.
+**Saving an untitled workspace to a file** empties the storage again, as if a new workspace had been opened. So untitled workspaces get a carry-over copy too. A new workspace with exactly the same folders and no data of its own offers to take it over, with the same prompt.
 
 ### Removing a folder
 The VS Code typings say that `onDidChangeWorkspaceFolders` reports a removal, but does **not** fire when the first folder is added, removed or changed: extensions are restarted instead. There is no event before a removal, so it can't be blocked.
@@ -635,7 +653,7 @@ Accepted by the owner on 2026-12-30.
 
 ## User interface
 
-Worked out with the owner on 2026-12-30. For icons, see [Icons](#icons).
+Worked out with the owner on 2026-12-30. Final: the owner confirmed the summary. For icons, see [Icons](#icons).
 
 - **Tree view:** the three existing sections (Active Group, Inactive Groups, By File), plus a Dormant section.
 - **Dormant section:** group, then file, then bookmark, with the last known line numbers, faded icons and the word "dormant". Starts collapsed, hidden while empty. A button in its title clears all dormant bookmarks, after asking.
@@ -644,13 +662,24 @@ Worked out with the owner on 2026-12-30. For icons, see [Icons](#icons).
 - **Hidden icons:** the status bar shows a small crossed-out eye beside the group's name while all icons, or those of inactive groups, are hidden. The tooltip says which.
 - **Dialogs that need an answer** appear only before deleting several bookmarks at once, before deleting the 1.x data or stored line text, and for the import preview. Everything else is a normal notification, including the migration message and the missing folder question. "Nothing to go to" is a status bar message.
 
+## Test plan
+
+Decided with the owner on 2026-12-30.
+
+- **Fast tests without a window** for everything that doesn't need `vscode`: bookmark list, tracking, navigation, data format, import.
+- **Git tests** in temporary repositories: branches, renames, rebases, uncommitted lines.
+- **A few tests in a real window,** in 1.97 and the latest version: start-up, saving on close, migration from 1.x, undo, cut and paste.
+- **Random edits:** a fast test makes thousands of random edits and compares the result with a simple, slow model that follows each line. A failure prints its starting number, so that it can be repeated.
+- **Run locally only.** No GitHub Actions (owner). So Windows and macOS stay untested unless someone tries them there. Riskiest on Windows: paths, line endings, finding git, Ctrl+Alt shortcuts.
+
 ## Releasing the rewrite
 
 - **Where the data is:** VS Code keeps workspace storage in `state.vscdb`, an SQLite file in `workspaceStorage/<id>/` in its user data folder. All of an extension's data is under one key, its extension id. Seen on the owner's machine: `koalamer.labeled-bookmarks`.
 - **A new extension can't read that key** through the VS Code API. Reading the database file directly would be fragile, and would break the rule about staying inside the workspace. It would only work if the old extension helped, through an API (`getExtension(...).exports`) or an export command, so users would need both installed.
 - **A new major version keeps the id,** so it can read the old data directly. Name and publisher must not change.
 - **Older VS Code:** the marketplace should keep offering 1.x to versions below 1.97. From memory, to be checked.
-- **Trying it out:** publish a pre-release version first.
+- **Trying it out:** first a complete pre-release for users who opt in, then 2.0.0 after about two weeks without serious problems. The owner builds the VSIX file locally and publishes it by hand, as always. No automated releases.
+- **Repository:** the GitHub repository (`origin`) is a public archive, so nothing can be pushed to it. The owner is considering deleting it and pushing the new version, or using another repository. If the address changes, update `repository` in `package.json` and the links in the README.
 - **Downgrading is possible,** with "Install Specific Version" in the Extensions view or a VSIX file. So old keys must survive. A downgraded version sees the bookmarks as they were at migration, without later changes.
 - **Upgrading again** doesn't repeat the migration. Offer a command to import the old version's bookmarks.
 - **Deleting old data:** only through a command. It holds text of bookmarked lines, so users need a way to remove it.

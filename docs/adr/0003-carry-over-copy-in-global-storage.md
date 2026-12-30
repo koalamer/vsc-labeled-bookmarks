@@ -2,6 +2,8 @@
 
 When a second folder is added to a single-folder window, VS Code restarts extensions in a new workspace with empty storage, gives no warning beforehand, and offers no way to read the earlier storage. So single-folder workspaces also save a copy of their bookmarks in the extension's global storage folder on every save, and the new workspace offers to take it over.
 
+Saving an untitled workspace to a file also gives it new, empty storage. So untitled workspaces save a copy too, which is offered to a new workspace with exactly the same folders.
+
 ## Considered Options
 
 - **Do nothing:** the user's bookmarks seem to vanish, as they do in 1.x.
@@ -9,6 +11,6 @@ When a second folder is added to a single-folder window, VS Code restarts extens
 
 ## Consequences
 
-- A copy is deleted when its folder hasn't been opened for 90 days. The bookmarks themselves are saved separately, and opening the folder again creates a new copy.
+- A copy is deleted when its folder or untitled workspace hasn't been opened for 90 days. The bookmarks themselves are saved separately, and opening the folder again creates a new copy.
 - Line text is saved in a second place. Deleting bookmarks, turning off line text and deleting old data must update it too.
 - After taking over the copy, the two sets of bookmarks are independent.
