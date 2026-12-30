@@ -40,7 +40,7 @@ Press `F5` in VS Code. This compiles the code, keeps watching for changes, and o
 
 **Random edits:** one of the fast tests makes random edits. If it fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` makes it run longer.
 
-There is no automated testing on GitHub, so please run everything before opening a pull request.
+**On GitHub,** [tests.yml](.github/workflows/tests.yml) runs everything on Linux, Windows and macOS, in VS Code 1.97.0 and the latest version. It runs for pull requests, and for pushes to `main` and `rewrite/` branches. Please run the tests yourself before opening a pull request, too.
 
 ## Where things are
 
@@ -76,7 +76,7 @@ Check that nothing unwanted is in the package with `npx @vscode/vsce ls`. Files 
 
 For the maintainer:
 
-1. Run all tests, also in VS Code 1.97.0.
+1. Run all tests, also in VS Code 1.97.0, and check that they pass on GitHub.
 2. Set the version with `npm version 2.0.0 --no-git-tag-version`, and update [CHANGELOG.md](CHANGELOG.md).
 3. Make the package, see above.
 4. Upload it on the [publisher management page](https://marketplace.visualstudio.com/manage).
@@ -92,7 +92,7 @@ The extension's name and publisher must never change, as VS Code keeps the bookm
 
 - [ ] Try by hand: export and import with the system's file dialogs, saving an untitled workspace, remote windows, and Windows and macOS if possible. Riskiest on Windows are paths, line endings, finding git, and `ctrl+alt` shortcuts.
 - [ ] Publish 1.99.x as a pre-release, and wait about two weeks without serious problems.
-- [ ] Unarchive the GitHub repository and push. The pictures in the README are loaded from there, so the marketplace shows the old ones until then.
+- [ ] Push to GitHub, and look at the first test run on Windows and macOS. The pictures in the README are loaded from there, so the marketplace shows the old ones until then.
 - [ ] Set the date in the changelog.
 
 Upgrading from 1.1.11 to 1.99.0 was tried on Linux, and took over bookmarks, labels, groups and the active group.

@@ -155,20 +155,25 @@ An import can come from anyone, and saved data can be changed by any program of 
 
 ## Rejected
 
-- Groups or bookmarks tied to branches. The placement history alone takes care of branches.
-- Keeping the old text of files in memory, or hashes of all lines, see [ADR 0004](adr/0004-translate-every-change-into-line-edits.md).
-- A file watcher.
-- A bookmark file inside the project, see [ADR 0002](adr/0002-bookmarks-belong-to-the-workspace.md).
-- Special single-letter labels, and letters on icons, both of 1.x.
-- Automated tests and releases on GitHub.
+Entries marked "(owner)" were decided by the owner. Don't change them without asking.
+
+- **Tying groups or bookmarks to branches** (owner). After a branch switch, the placement history finds the right lines.
+- **Hashes of all lines** (owner). Git supplies the old text. Without git, the saved line text is searched for, see [ADR 0004](adr/0004-translate-every-change-into-line-edits.md).
+- **Keeping the old text of files in memory** (owner). It costs too much for large files, see [ADR 0004](adr/0004-translate-every-change-into-line-edits.md).
+- **A file watcher** (owner). Files that aren't open are checked at the start, when opened, before jumping to a bookmark in them, and with the refresh command.
+- **A bookmark file inside the project.** Bookmarks are shared by export and import, see [ADR 0002](adr/0002-bookmarks-belong-to-the-workspace.md).
+- **Special single-letter labels, and letters on the drawn icons,** both of 1.x. One-letter labels are ordinary labels, and unicode markers still work.
 
 ## Known limits
 
-- Importing an export again after its bookmarks have moved adds them a second time.
-- A deleted bookmark can come back when an older copy of its line is pasted.
-- Bookmarks that became dormant or uncertain without git aren't searched again when git becomes available, but with the next change of their file.
+**Accepted** (owner)
+- Importing an export again after its bookmarks have moved adds them a second time, as only the same group, line and label count as already present.
+- A deleted bookmark can come back when an older copy of its line is pasted, as VS Code doesn't tell cutting from deleting.
+- The tree view can show old line numbers for files that are not open, until the next check. This follows from having no file watcher.
+
+**Could be improved**
 - Without git, a removed line that comes back while the file is closed isn't recognised.
-- The tree view can show old line numbers for files that are not open, until the next check.
+- Bookmarks that became dormant or uncertain without git aren't searched again when git becomes available, but with the next change of their file.
 
 ## Ideas for later
 
