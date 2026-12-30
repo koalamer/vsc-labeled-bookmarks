@@ -9,5 +9,6 @@ When a second folder is added to a single-folder window, VS Code restarts extens
 
 ## Consequences
 
+- A copy is deleted when its folder hasn't been opened for 90 days. The bookmarks themselves are saved separately, and opening the folder again creates a new copy.
 - Line text is saved in a second place. Deleting bookmarks, turning off line text and deleting old data must update it too.
 - After taking over the copy, the two sets of bookmarks are independent.

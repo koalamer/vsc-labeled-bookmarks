@@ -1,6 +1,6 @@
 # Bookmarks belong to the workspace, not to a folder
 
-Bookmarks are saved only in VS Code's workspace storage. A bookmark file inside a folder would survive workspace changes and could be shared, but it could also be committed by accident and confuse other users of the repository. Sharing is done through export and import instead.
+Bookmarks are saved only in the storage VS Code gives the extension for each workspace, outside the user's project (see [ADR 0010](0010-save-to-files-in-the-extensions-private-folder.md)). A bookmark file inside one of the user's folders would survive workspace changes and could be shared, but it could also be committed by accident and confuse other users of the repository. Sharing is done through export and import instead.
 
 ## Consequences
 

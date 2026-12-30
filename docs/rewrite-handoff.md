@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** the owner wants to plan the rewrite one main component at a time (2026-12-30). Detail each component in the order of the [component list](#components), continuing with the data format and storage (the bookmark list and workspace folders are final), settling the [open decisions](#open-decisions) along the way. The test plan follows from the components. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
+**Next action:** the owner wants to plan the rewrite one main component at a time (2026-12-30). Detail each component in the order of the [component list](#components), continuing with the change tracker and git access (the bookmark list, workspace folders, data format and storage are done), settling the [open decisions](#open-decisions) along the way. The test plan follows from the components. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
 
 ## Where things stand
 
@@ -39,6 +39,7 @@ The reasons are in the ADRs. Later sections of this document hold the details.
 | [0007](adr/0007-no-file-access-outside-the-workspace.md) | No file access outside the workspace folders | [Security and privacy](#security-and-privacy) |
 | [0008](adr/0008-call-git-directly.md) | Call git directly | [Git CLI](#git-cli) |
 | [0009](adr/0009-outermost-folder-owns-the-bookmark.md) | The outermost open folder owns a bookmark | [Bookmark list and workspace folders](#bookmark-list-and-workspace-folders) |
+| [0010](adr/0010-save-to-files-in-the-extensions-private-folder.md) | Save to files in the extension's private folder | [Data format and storage](#data-format-and-storage) |
 
 ### Other decisions
 - **Minimum VS Code version:** raise to 1.97. Checked in the published typings: `DocumentPasteEditProvider` is in 1.97.0 and not in 1.96.0.
@@ -49,7 +50,7 @@ The reasons are in the ADRs. Later sections of this document hold the details.
 - **Multi-folder workspaces must be supported,** including two git worktrees of one repository on different branches. The original design didn't handle this.
 - **No separate copy command** for worktrees or added folders: exports include the placement history, so export and import do it as well.
 - **Missing folder prompt closed without an answer:** keep its bookmarks out of sight and ask again at the next start.
-- **[Storage format](#storage-format):** accepted.
+- **[Storage format](#storage-format):** accepted, then changed on 2026-12-30, see [Data format and storage](#data-format-and-storage).
 - **Storing line text is optional:** a setting, on by default.
 - **Bookmarking a file outside every folder:** show a message suggesting to open the folder.
 - **Navigation within the current file:** two new scopes, the active group in the current file, and all groups in the current file. Separate commands and shortcuts for each, not a switchable mode. See [Navigation scopes](#navigation-scopes).
@@ -64,6 +65,7 @@ The recommendations are Claude's, not the owner's.
 
 1. **[Commands and settings](#commands-and-settings-proposal):** is the proposal right?
 2. **Groups linked to branches** (step 6 of the plan, git level 3): still wanted? It was Claude's idea and the owner was never asked directly. *Recommended: leave it out of 2.0.0,* and treat it as a later feature.
+3. **Uncertain bookmarks:** how they are shown, and when they become certain again.
 
 Still to be detailed: each component, test plan.
 
@@ -84,7 +86,7 @@ Leftover bookmarks after file or folder deletion; folder rename affecting simila
 - `Uri.file(fsPath)` is used for navigation, so bookmarks in untitled or virtual files can't be jumped to.
 - Only the `git` scheme is ignored. Read-only copies from other extensions may still move bookmarks.
 - A labeled bookmark deleted while its icon is still being created leaks one decoration.
-- `deactivate()` doesn't wait for the final save, and the event listeners in `extension.ts` are not added to `context.subscriptions`.
+- The save in `deactivate()` has no effect, see [Saving at shutdown](#saving-at-shutdown). Also, the event listeners in `extension.ts` are not added to `context.subscriptions`.
 
 ## Components
 
@@ -148,6 +150,26 @@ Worked out with the owner on 2026-12-30. Final: the owner confirmed the summary.
 - **Two decoration types on one line:** only one gutter icon is shown, but both labels. So in 1.1.x, bookmarks of two groups on one line look like one.
 - **Stacked icon:** a second shape with a slight offset and a gap between the two is readable, also with two colours.
 
+## Data format and storage
+
+Worked out with the owner on 2026-12-30. All questions are answered.
+
+**Decided**
+- **Where:** JSON files in the extension's private workspace folder (`storageUri`), see [ADR 0010](adr/0010-save-to-files-in-the-extensions-private-folder.md).
+- **Two files:** bookmarks and groups in one, tracking data in the other. An export is still a single file.
+- **Compact placements:** list each file's versions (blob and commit) once, and let placements refer to them. Estimated for 200 bookmarks, five per file: about 170 KB instead of 762 KB.
+- **When to save:** the user's own actions at once. Changes from typing and tracking are grouped and saved within one second. Anything pending is written in `deactivate()`.
+- **Damaged data:** keep the previous good version and load it if the file can't be read, with a message. Set the damaged file aside. Skip single invalid entries and say how many. (An invalid import is still rejected as a whole.)
+- **Data from a newer version:** never overwrite it. Show a message asking to update, and make bookmarks unavailable until then.
+- **After migration:** one message per workspace that had bookmarks, with the number taken over, the number left out, and the new shortcut prefix. Bookmarks whose file no longer exists become dormant.
+- **No line hashes** (owner, 2026-12-30): git supplies the old text, and without git a best-effort search for the line text is enough. See [ADR 0004](adr/0004-translate-every-change-into-line-edits.md).
+- **Outside changes** are followed by the steps in [ADR 0004](adr/0004-translate-every-change-into-line-edits.md), without keeping old text in memory. If the line isn't found, the bookmark stays at the expected line as an *uncertain bookmark* (owner's idea).
+- **Bookmarks on uncommitted lines** also save the last committed line above and the distance from it, updated when the bookmark is added and when the file is saved.
+- **Remote windows:** a copy of the bookmark file, without tracking data, is also kept in `workspaceState`, and used only if the files are missing. Otherwise a rebuilt dev container would lose the bookmarks. That the private folder is on the remote machine was read in the 1.151.1 source, not tested.
+- **View settings** (active group, the two hide switches) stay in `workspaceState`, saved at once.
+- **[Storage format](#storage-format):** version 1 accepted.
+- **Carry-over copies** are deleted when their folder hasn't been opened for 90 days.
+
 ## Navigation scopes
 
 Today next and previous go through the active group in all files, and wrap around at the end. Expanding the selection already stays in the current file.
@@ -194,7 +216,7 @@ Use `shift+alt+b` for all prefixed shortcuts. It is unused in all three default 
 2. **New core.** A bookmark store and edit tracker that don't import `vscode`, plus thin layers for decorations, commands, tree and storage. Load data first, then build objects and register commands, so no dummy classes are needed. Use in-memory icons and one decoration type per group, with labels set per range through `renderOptions`. Migrate the existing data and keep the old keys for rollback. Include the small UI items from the adoption list.
 3. **Storage.** Versioned JSON export/import. Include bookmark IDs, folder-relative paths, dormant bookmarks and placement history in the format from the start.
 4. **Edit tracking.** Undo, cut/paste and copy/paste.
-5. **Outside changes.** Git comparison with placement history, and line hashes as the fallback (levels 1 and 2).
+5. **Outside changes.** Git comparison with placement history, and a search for the line text as the fallback.
 6. **Branch-linked groups.** Git level 3. Not confirmed, see [open decisions](#open-decisions).
 
 The development tools were upgraded before the rewrite (`f92c9a8`), and `npm audit` was clean on 2026-12-29. Held back on purpose:
@@ -223,7 +245,7 @@ The development tools were upgraded before the rewrite (`f92c9a8`), and `npm aud
 | 3. Link groups to branches | Checkout activates that branch's group | Easy, uses the git extension |
 | 4. Separate sets per branch | Fully independent bookmarks | Hard, not recommended |
 
-**Level 1:** store a hash of each line for bookmarked files, not source text. When a file changes from outside, diff the old and new hashes and remap. For when this runs, see [Files that are not open](#files-that-are-not-open).
+**Level 1:** dropped on 2026-12-30. It would have saved a hash of each line and compared them after an outside change. The [simulation](#simulation-results) below was done with it. The search for the line text replaces it where git can't help.
 
 **Level 2:** now covered by [Placement history](#placement-history). Key saved positions by a fingerprint of the file's content, not by branch name. This avoids depending on when git events arrive.
 
@@ -233,8 +255,8 @@ Compare the file at a commit where the bookmark's line is known with the current
 Tried in a throwaway repository with `git diff -M -U0`: exact hunks in both directions, a file rename was reported, and diffing a commit against the working file included uncommitted edits.
 
 - A diff shows that a line was removed, but not that it will come back. Hence dormant bookmarks.
-- Git can't supply the old text for lines never committed, untracked files, or stashed edits, and there may be no repository. Anchor commits can also disappear after a rebase. Those cases need the level 1 line hashes.
-- Both sources should produce the same list of line edits, so the bookmark logic exists once. Build the hash source first, as it works everywhere, then add git.
+- Git can't supply the old text for lines never committed, untracked files, or stashed edits, and there may be no repository. Anchor commits can also disappear after a rebase. Those cases use the search for the line text.
+- Git diffs and typed edits produce the same list of line edits, so the bookmark logic exists once.
 
 ### Placement history
 Each bookmark keeps a limited list of placements: file version, path, line (or "absent"), and whether it was *confirmed* (placed or edited by the user) or *derived* (calculated).
@@ -244,8 +266,8 @@ To place a bookmark after a checkout, use the first that applies:
 2. The nearest ancestor commit with a placement: compare it with the new version.
 3. No such ancestor: find the common ancestor, derive the placement there, then compare that with the new version.
 4. The line is absent from the common ancestor: compare the two branches directly.
-5. No usable commit: line hashes.
-6. Nothing found: dormant.
+5. No usable commit: search for the line text.
+6. Nothing found: keep the expected line and mark the bookmark as uncertain. It becomes dormant only as described in [ADR 0006](adr/0006-keep-dormant-bookmarks.md).
 
 Tried in a throwaway repository, bookmark on a line of one branch, switching to a sibling:
 
@@ -260,7 +282,7 @@ Refinements (the first is decided, the others are proposals the owner hasn't obj
 - **Identify versions by git blob id as well as commit.** Many commits share the same version of a file, so 20 entries reach much further. The blob id also stayed the same when a commit was rewritten, as a rebase does.
 - **Derive from confirmed placements where possible,** so that small errors don't add up. When the list is full, drop derived entries first.
 - **Limit of 20,** as a constant and not a setting.
-- **Uncommitted lines:** record a placement only when the file matches a commit. Until then use the current position and line hashes.
+- **Uncommitted lines:** record the last committed line above the bookmark and the distance from it. Search for the line text if that isn't enough.
 - **Deleting a bookmark** deletes it with its whole history, on every branch.
 
 ### Git CLI
@@ -275,10 +297,10 @@ Rules:
 - Pass arguments as a list, never through a shell. Use a timeout, and set `GIT_OPTIONAL_LOCKS=0` so background calls don't get in the way of the user's git commands.
 - Read-only commands only.
 
-Our own line comparison is still needed for unsaved text, line hashes, untrusted workspaces and projects without git. Both produce the same list of line edits.
+For unsaved text, untrusted workspaces and projects without git, see [ADR 0004](adr/0004-translate-every-change-into-line-edits.md).
 
 ### Files that are not open
-Store the content id or hash of each bookmarked file as last seen. Compare it when the file is opened and at start-up for files already open, then place the bookmarks if it differs. Before navigating to a bookmark, open its file and do the same check first. A file watcher for closed files is optional; without one, the tree view can show old line numbers until the file is opened.
+Store the content id of each bookmarked file as last seen. Compare it when the file is opened and at start-up for files already open, then place the bookmarks if it differs. Before navigating to a bookmark, open its file and do the same check first. A file watcher for closed files is optional; without one, the tree view can show old line numbers until the file is opened.
 
 ### Facts checked in the VS Code source (`main`, version 1.152.0)
 - When an open file is reloaded from disk, `ModelService._computeEdits` sends **one** replacement from the first to the last changed line. So open files do get an event on checkout, but a very coarse one. Closed files get none.
@@ -286,6 +308,25 @@ Store the content id or hash of each bookmarked file as last seen. Compare it wh
 - The git API has `repository.state.HEAD`, `state.onDidChange`, `onDidCheckout` and `diffBetween(ref1, ref2, path)`.
 - `diffBetween(A, B)` runs `git diff A...B` (seen in the bundled git extension of 1.151.1). It compares B with the common ancestor of A and B, **not** with A. With a path it also can't report renames.
 - The git extension doesn't run in untrusted workspaces, but this extension does. Git must stay optional.
+
+### What an outside change looks like
+Tested on 2026-12-30 in 1.97.0 and 1.151.1 on Linux, with a 100-line file open and changed by another program. Results were the same in both.
+
+| Change on disk | What the extension gets |
+|---|---|
+| Lines 5 and 50 edited | One change replacing lines 5-50 with new text |
+| One line added at the top | One insertion at line 1 |
+| Lines appended (log) | One insertion at the end, also in a 12 MB file with 1,000,000 lines |
+| Every line changed | One change replacing the whole file |
+| File deleted and created again at once | Like a normal change, only the difference |
+| File has unsaved edits in the editor | No event, the editor keeps its own text |
+| File over 50 MB | Extensions can't open it: "Files above 50MB cannot be synchronized with extensions" |
+| File not open | No event (known from the API, not part of this test) |
+
+- The change carries the new text, but of the old text only its length. So lines outside the block are always exact, and inside it the old text is needed from elsewhere.
+- `document.isDirty` was `false` in every outside change. An edit made in the editor should normally leave it `true`, apart from undoing back to the saved state (not tested).
+
+**`git diff HEAD` with uncommitted lines,** tried in a throwaway repository: a bookmark on a committed line was found exactly after an outside change, although the file had uncommitted lines before. Uncommitted lines only show up as a block of added lines, so git gives the place of the block but not which line in it was bookmarked.
 
 ### Simulation results
 Three bookmarks in one open file, using the real 1.1.11 code with a mocked API and a small longest-common-subsequence prototype for level 1:
@@ -304,7 +345,7 @@ Changes with the same shift everywhere already work by luck, so tests need uneve
 - Repeated lines such as `}`: use surrounding lines to choose the match.
 - Unsaved files: follow the editor content, not the disk.
 - Stash, reset and formatters: no branch change, but content still moves.
-- Line endings changed by git: ignore them when hashing.
+- Line endings changed by git: ignore them when comparing and when calculating content ids.
 - Several repositories, detached HEAD, no git extension: only level 3 is affected.
 
 ## Multi-folder workspaces
@@ -370,15 +411,15 @@ The VS Code typings say that `onDidChangeWorkspaceFolders` reports a removal, bu
 
 ## Storage format
 
-One versioned object, used for both workspace storage and exports:
+Accepted by the owner on 2026-12-30 as version 1. Bookmark file:
 
 ```json
 {
   "format": "labeled-bookmarks",
   "version": 1,
-  "savedAt": "2026-12-29T16:00:00Z",
+  "savedAt": "2026-12-30T16:00:00Z",
   "folders": [{ "id": "f1", "name": "my-project", "uri": "file:///..." }],
-  "groups": [{ "id": "g1", "name": "default", "color": "...", "shape": "bookmark", "iconText": "" }],
+  "groups": [{ "id": "g1", "name": "default", "color": "...", "shape": "bookmark", "unicodeMarker": "" }],
   "bookmarks": [{
     "id": "b1",
     "group": "g1",
@@ -388,25 +429,58 @@ One versioned object, used for both workspace storage and exports:
     "column": 4,
     "label": "save",
     "lineText": "public saveState() {",
-    "state": "placed",
-    "placements": [
-      { "blob": "4f1acfe...", "commit": "f92c9a8...", "path": "src/main.ts", "line": 41, "confirmed": true },
-      { "blob": "823ee91...", "commit": "c1b2cca...", "path": "src/main.ts", "line": null, "confirmed": false }
-    ]
-  }],
-  "files": [{ "folder": "f1", "path": "src/main.ts", "contentId": "...", "lineHashes": ["..."] }]
+    "state": "placed"
+  }]
 }
 ```
 
-- Lines and columns count from 0, as in the VS Code API. `line: null` in a placement means absent in that version.
+Tracking file:
+
+```json
+{
+  "format": "labeled-bookmarks-tracking",
+  "version": 1,
+  "files": [{
+    "folder": "f1",
+    "path": "src/main.ts",
+    "contentId": "...",
+    "versions": [
+      { "id": 1, "blob": "4f1acfe...", "commit": "f92c9a8...", "path": "src/main.ts" },
+      { "id": 2, "blob": "823ee91...", "commit": "c1b2cca...", "path": "src/main.ts" }
+    ],
+    "placements": [
+      { "bookmark": "b1", "version": 1, "line": 41, "confirmed": true },
+      { "bookmark": "b1", "version": 2, "line": null, "confirmed": false }
+    ]
+  }]
+}
+```
+
+- Lines and columns count from 0, as in the VS Code API. `line: null` in a placement, without `afterLine`, means absent in that version.
+- An uncertain bookmark has `"uncertain": true` beside `"state": "placed"`.
+- A placement with `"line": null, "afterLine": 19, "offset": 2` means that the bookmark is on an uncommitted line, the 2nd after committed line 19.
 - `state` is `placed` or `dormant`. A dormant bookmark keeps its last known line.
-- `placements` holds at most 20 entries, newest first.
-- `files` holds the last seen version of each bookmarked file. Check the size of `lineHashes` for very long files.
+- `placements` holds at most 20 entries per bookmark, newest first.
+- `files` holds the last seen version of each bookmarked file. `contentId` is one id for the whole file, used only to notice that it changed.
 - Real ids are random, so that imports don't collide. A group is recognised by name when importing.
 - **View settings** (active group, the two hide switches) are stored separately and not exported.
-- **Exports** leave out folder `uri` and `files`. They still contain file names, labels and single lines of source text, which matters when sharing one.
+- **Exports** are one file: the bookmark file plus `versions` and `placements`, without folder `uri` and `contentId`. They still contain file names, labels and single lines of source text, which matters when sharing one.
 - **Import** checks the format and version, rejects invalid files with a message and changes nothing until the last step. It then places each bookmark with the normal placement steps, and uses `lineText` if no placement is usable.
 - **A newer version than supported** is never overwritten: show a message instead.
+
+### Saving at shutdown
+Checked on 2026-12-30 in 1.97.0 and 1.151.1 on Linux, closing the window from a throwaway extension:
+
+| Saved | Result |
+|---|---|
+| `workspaceState.update`, 1.5 s before closing | Kept |
+| `workspaceState.update` right before closing, not awaited | Lost |
+| `workspaceState.update` in `deactivate()` | Rejected with "Canceled", lost |
+| File in `storageUri`, written with Node's `fs` in `deactivate()`, at once or after 300 ms | Kept |
+
+So a delayed save to `workspaceState` can't be completed at shutdown.
+
+VS Code also logs a warning when an extension's `workspaceState` exceeds 512 KB, and suggests files in `storageUri` instead. With the first draft of the format, which repeated the ids in every placement, and 20 placements per bookmark, that is reached at fewer than 200 bookmarks (762 KB for 200).
 
 ### Migrating from 1.1.x
 - Runs once, when the new storage key is missing and the old `vscLabeledBookmarks.*` keys exist. Old keys are left alone, for rollback.
@@ -469,7 +543,7 @@ The stored data can be edited by any program running as the user, and an import 
 - Before reading a file, resolve symbolic links and check again. A link inside the folder can point outside.
 - Network paths matter on Windows: opening `\\server\share` can send the user's login hash to that server.
 - Don't check whether rejected files exist, and don't say so in messages. The import preview must not reveal what is on the disk.
-- Exceptions: the file the user picks in the export or import dialog, the extension's own [carry-over copy](#adding-a-folder), and git reading its own repository data.
+- Exceptions: the file the user picks in the export or import dialog, the extension's own saved data, the extension's own [carry-over copy](#adding-a-folder), and git reading its own repository data.
 
 **Calling git** (also see [Git CLI](#git-cli))
 - Blob and commit ids must match `^([0-9a-f]{40}|[0-9a-f]{64})$` before use. Confirmed: a value such as `--output=<file>` in that position makes `git diff` write to any file.
@@ -478,8 +552,7 @@ The stored data can be edited by any program running as the user, and an import 
 
 **Other ways to leak or do harm**
 - **Exports** contain file names, labels and text of bookmarked lines. Show a note before saving, and offer to leave out the line text.
-- **Line text** may contain secrets. Cut it to a fixed length, such as 200 characters. A setting turns storing it off; lists then show only labels and line numbers, and tracking relies on hashes and git. Turning it off also removes text already stored, after asking.
-- **Line hashes** can reveal short or guessable lines. Use a random key per workspace, and never export hashes.
+- **Line text** may contain secrets. Cut it to a fixed length, such as 200 characters. A setting turns storing it off; lists then show only labels and line numbers, and tracking relies on git alone. Turning it off also removes text already stored, after asking.
 - **Deleted bookmarks** must take their line text and history with them.
 - **Hover texts and labels:** plain text only, no trusted Markdown. Otherwise an imported label could contain links that run commands, or load remote images.
 - **Icons:** the colour and icon character are put into SVG. Keep the present checks on both, and apply them to imports as well.

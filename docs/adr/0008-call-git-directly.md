@@ -5,4 +5,4 @@ Following bookmarks needs exact comparisons between two file versions, renames, 
 ## Consequences
 
 - A repository's own settings can make git run other programs. Git is used only in trusted workspaces, with external diff tools turned off, and only with read-only commands.
-- Git stays optional: without it, line hashes are used ([ADR 0004](0004-translate-every-change-into-line-edits.md)).
+- Git stays optional: without it, bookmarks are placed by their line text ([ADR 0004](0004-translate-every-change-into-line-edits.md)).

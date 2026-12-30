@@ -88,9 +88,17 @@ _Avoid_: Manual placement, guessed placement
 The limited list of placements that belongs to one bookmark.
 _Avoid_: Location history, commit history
 
+**Tracking data**:
+Everything saved only to keep bookmarks in place: placement histories and file versions. Losing it never loses a bookmark.
+_Avoid_: Cache, metadata
+
 **Placed bookmark**:
 A bookmark that has a position. The opposite of a dormant bookmark.
 _Avoid_: Active bookmark, live bookmark
+
+**Uncertain bookmark**:
+A placed bookmark whose position is a best guess, because an outside change couldn't be followed exactly.
+_Avoid_: Drifted, broken or failed bookmark
 
 **Dormant bookmark**:
 A bookmark whose line disappeared through an outside change, kept in case the line comes back.
