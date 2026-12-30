@@ -1,0 +1,270 @@
+import * as assert from 'assert';
+import { BookmarkList, ListData } from '../../core/bookmark_list';
+import { maxImportBookmarks, maxImportSize, parseBookmarks, parseImport, serializeExport } from '../../core/data_format';
+import {
+    FolderMapping, isClearMapping, mapPath, mappingsToFolder, mappingToSubfolder, rateMappings, sampleFiles, sortMappings
+} from '../../core/folder_mapping';
+import {
+    ExistingGroups, exportFileName, ImportChoices, makeDormant, planImport, previewImport, runImport, selectBookmarks
+} from '../../core/import_export';
+import { FileRef } from '../../core/model';
+import { add, firstGroup, icon, makeList, state } from './helpers';
+
+const options = { includeLineText: true, savedAt: new Date('2026-12-30T16:00:00Z') };
+const blob = 'a'.repeat(40);
+
+function exportOf(list: BookmarkList): ListData {
+    let parsed = parseImport(serializeExport(list.getData(), options));
+    assert.ok(parsed.result === 'ok', JSON.stringify(parsed));
+    return parsed.data;
+}
+
+function whole(folder: string): FolderMapping {
+    return { from: '', to: { folder, path: '' } };
+}
+
+function choices(exported: ListData, values: Partial<ImportChoices> = {}): ImportChoices {
+    return {
+        groups: new Set(exported.groups.map(({ id }) => id)),
+        mappings: new Map([['f1', whole('f1')], ['f2', whole('f2')]]),
+        existingGroups: 'merge',
+        ...values,
+    };
+}
+
+function run(list: BookmarkList, exported: ListData, values: Partial<ImportChoices> = {}) {
+    let plan = planImport(exported, choices(exported, values), list);
+    let before = JSON.stringify(list.getData());
+    let preview = previewImport(list, plan, false);
+    assert.strictEqual(JSON.stringify(list.getData()), before, 'the preview changes nothing');
+    let result = runImport(list, plan, false);
+    assert.deepStrictEqual(result, preview);
+    return result;
+}
+
+const nothing = { added: 0, dormant: 0, alreadyPresent: 0, leftOut: 0, deleted: 0, newGroups: 0 };
+
+suite('import and export', () => {
+    // two bookmarks with history in f1, one in another group in f2
+    function source(): BookmarkList {
+        let list = makeList();
+        let first = add(list, 1);
+        let second = add(list, 2);
+        add(list, 3, { group: 'g2', folder: 'f2' });
+        list.setTrackedFile({
+            folder: 'f1', path: 'src/a.ts', contentId: blob,
+            versions: [{ id: 1, blob, commit: blob, path: 'src/a.ts' }, { id: 2, blob: 'b'.repeat(40), commit: blob, path: 'old.ts' }],
+            placements: [
+                { bookmark: first.id, version: 1, line: 1, confirmed: true },
+                { bookmark: second.id, version: 2, line: 7, confirmed: false },
+            ],
+        });
+        return list;
+    }
+
+    suite('file', () => {
+        test('has the history, but no locations', () => {
+            let list = source();
+            let text = serializeExport(list.getData(), options);
+            assert.ok(!text.includes('file:///') && !text.includes('contentId'));
+            let { bookmarks, trackedFiles } = exportOf(list);
+            assert.deepStrictEqual(bookmarks, list.getData().bookmarks);
+            assert.deepStrictEqual(trackedFiles, [{ ...list.trackedFiles[0], contentId: undefined }]);
+        });
+
+        test('a single invalid entry is enough to reject it', () => {
+            let valid = JSON.parse(serializeExport(source().getData(), options));
+            let changes: Array<(content: any) => void> = [
+                content => { content.bookmarks[0].path = '../x'; },
+                content => { content.bookmarks[0].path = '\\\\server\\x'; },
+                content => { content.bookmarks[0].group = 'unknown'; },
+                content => { content.groups[0].color = '"/><script>'; },
+                content => { content.files[0].versions[0].blob = '--output=x'; },
+                content => { content.files[0].placements[0].line = -1; },
+                content => { content.files = {}; },
+                content => { content.folders.push(null); },
+            ];
+            for (let change of changes) {
+                let content = structuredClone(valid);
+                change(content);
+                assert.strictEqual(parseImport(JSON.stringify(content)).result, 'invalid', String(change));
+            }
+            assert.strictEqual(parseImport(JSON.stringify({ ...valid, version: 2 })).result, 'newer');
+        });
+
+        test('limits', () => {
+            let valid = JSON.parse(serializeExport(source().getData(), options));
+            let bookmarks = (count: number) => JSON.stringify({
+                ...valid, files: [], bookmarks: Array.from({ length: count }, (_, i) => ({ ...valid.bookmarks[0], id: 'b' + i }))
+            });
+            assert.strictEqual(parseImport(bookmarks(maxImportBookmarks)).result, 'ok');
+            assert.strictEqual(parseImport(bookmarks(maxImportBookmarks + 1)).result, 'invalid');
+            assert.strictEqual(parseImport(JSON.stringify(valid) + ' '.repeat(maxImportSize)).result, 'invalid');
+
+            let versions = Array.from({ length: 1500 }, (_, id) => ({ ...valid.files[0].versions[0], id }));
+            let placements = [0, 1499].map(version => ({ ...valid.files[0].placements[0], version }));
+            let parsed = parseImport(JSON.stringify({ ...valid, files: [{ ...valid.files[0], versions, placements }] }));
+            assert.ok(parsed.result === 'ok');
+            assert.strictEqual(parsed.data.trackedFiles?.[0].versions.length, 1000);
+            assert.deepStrictEqual(parsed.data.trackedFiles[0].placements.map(({ version }) => version), [1499]);
+        });
+
+        test('a file with bookmarks can be read without the history', () => {
+            assert.strictEqual(parseBookmarks(JSON.stringify({
+                ...JSON.parse(serializeExport(source().getData(), options)), folders: source().getData().folders
+            })).result, 'ok');
+        });
+
+        test('only the chosen groups and folders', () => {
+            let data = source().getData();
+            let selected = selectBookmarks(data, new Set(['g1', 'g2']), new Set(['f2']));
+            assert.deepStrictEqual(selected.bookmarks.map(({ label }) => label), ['3']);
+            assert.deepStrictEqual([selected.folders.length, selected.trackedFiles?.length], [1, 0]);
+            assert.strictEqual(selectBookmarks(data, new Set(['g1']), new Set(['f1', 'f2'])).bookmarks.length, 2);
+        });
+
+        test('name', () => {
+            let date = new Date(2026, 0, 5);
+            let folder = (name: string) => ({ id: 'f1', name, uri: '' });
+            assert.strictEqual(exportFileName([folder('my-project')], 'x', date), 'my-project-bookmarks-2026-01-05.json');
+            assert.strictEqual(exportFileName([folder('../a:b')], 'x', date), 'a-b-bookmarks-2026-01-05.json');
+            assert.strictEqual(exportFileName([folder('a'), folder('b')], 'both (Workspace)', date), 'both-bookmarks-2026-01-05.json');
+            assert.strictEqual(exportFileName([], undefined, date), 'bookmarks-2026-01-05.json');
+        });
+    });
+
+    suite('groups that exist already', () => {
+        function target(): BookmarkList {
+            let list = makeList();
+            add(list, 1);
+            add(list, 9);
+            list.setGroupIcon('g1', { color: 'ff0000ff' });
+            return list;
+        }
+
+        function importWith(existingGroups: ExistingGroups) {
+            let list = target();
+            let changes = 0;
+            list.onDidChange(({ cause }) => {
+                changes++;
+                assert.strictEqual(cause, 'import');
+            });
+            let result = run(list, exportOf(source()), { existingGroups });
+            assert.ok(changes <= 1);
+            assert.strictEqual(list.activeGroup.id, 'g1');
+            return { result, list, color: list.getGroup('g1')?.color, names: list.groups.map(({ name }) => name) };
+        }
+
+        test('merge', () => {
+            let { result, list, color } = importWith('merge');
+            assert.deepStrictEqual(result, { ...nothing, added: 2, alreadyPresent: 1 });
+            assert.strictEqual(state(list), '1:1 2:2 9:9');
+            assert.strictEqual(color, 'ff0000ff');
+        });
+
+        test('skip', () => {
+            assert.deepStrictEqual(importWith('skip').result, { ...nothing, leftOut: 3 });
+        });
+
+        test('replace', () => {
+            let { result, list, color } = importWith('replace');
+            assert.deepStrictEqual(result, { ...nothing, added: 3, deleted: 2 });
+            assert.strictEqual(state(list), '1:1 2:2');
+            assert.strictEqual(color, icon.color);
+        });
+
+        test('rename', () => {
+            let { result, names } = importWith('rename');
+            assert.deepStrictEqual(result, { ...nothing, added: 3, newGroups: 2 });
+            assert.deepStrictEqual(names, ['default', 'other', 'default (2)', 'other (2)']);
+            let exported = exportOf(source());
+            let { renamedGroups } = planImport(exported, choices(exported, { existingGroups: 'rename' }), target());
+            assert.deepStrictEqual(renamedGroups, [
+                { from: 'default', to: 'default (2)' }, { from: 'other', to: 'other (2)' }
+            ]);
+        });
+    });
+
+    suite('folders', () => {
+        test('an empty workspace gets everything, with the history', () => {
+            let list = new BookmarkList({ folders: makeList().getData().folders, groups: [], bookmarks: [] }, firstGroup);
+            assert.deepStrictEqual(run(list, exportOf(source())), { ...nothing, added: 3, newGroups: 1 });
+            assert.strictEqual(list.trackedFiles[0].placements.length, 2);
+            assert.strictEqual(list.trackedFiles[0].contentId, undefined);
+        });
+
+        test('into a subfolder', () => {
+            let list = makeList();
+            run(list, exportOf(source()), { mappings: new Map([['f1', { from: '', to: { folder: 'f2', path: 'sub/one' } }]]) });
+            assert.strictEqual(state(list, { folder: 'f2', path: 'sub/one/src/a.ts' }), '1:1 2:2');
+            assert.deepStrictEqual(list.trackedFiles[0].versions.map(({ path }) => path), ['sub/one/src/a.ts', 'sub/one/old.ts']);
+        });
+
+        test('from a subfolder: the rest is left out, also from the history', () => {
+            let original = source();
+            add(original, 5, { path: 'srcs/b.ts' });
+            let list = makeList();
+            let result = run(list, exportOf(original), { mappings: new Map([['f1', { from: 'src', to: { folder: 'f1', path: '' } }]]) });
+            assert.deepStrictEqual(result, { ...nothing, added: 2, leftOut: 2 });
+            assert.strictEqual(state(list, { folder: 'f1', path: 'a.ts' }), '1:1 2:2');
+            assert.deepStrictEqual(list.trackedFiles[0].versions.map(({ path }) => path), ['a.ts']);
+        });
+
+        test('two folders into the same one', () => {
+            let original = makeList();
+            add(original, 1);
+            add(original, 1);
+            add(original, 1, { folder: 'f2' });
+            add(original, 2, { folder: 'f2' });
+            let list = makeList();
+            let result = run(list, exportOf(original), { mappings: new Map([['f1', whole('f1')], ['f2', whole('f1')]]) });
+            assert.deepStrictEqual(result, { ...nothing, added: 3, alreadyPresent: 1 });
+        });
+
+        test('bookmarks of files that are not there are dormant', () => {
+            let list = makeList();
+            let exported = exportOf(source());
+            let plan = makeDormant(planImport(exported, choices(exported), list), ({ folder }) => folder === 'f1');
+            assert.deepStrictEqual(previewImport(list, plan, false), { ...nothing, added: 3, dormant: 2 });
+        });
+    });
+
+    suite('folder mapping', () => {
+        let folders = [{ id: 'f1', name: 'one', uri: '' }, { id: 'f2', name: 'two', uri: '' }];
+        let paths = ['src/a.ts', 'src/lib/b.ts', 'c.ts'];
+
+        async function best(name: string, files: Array<string>, extra: Array<FolderMapping> = []) {
+            let exists = async ({ folder, path }: FileRef) => files.includes(folder + ':' + path);
+            let mappings = [...folders.flatMap(({ id }) => mappingsToFolder(paths, id)), ...extra];
+            let [first] = sortMappings(await rateMappings(mappings, paths, exists), name, folders);
+            let { from, to } = first.mapping;
+            return `${from}>${to.folder}:${to.path} ${first.found}` + (isClearMapping(first, paths.length, name, folders) ? ' clear' : '');
+        }
+
+        test('the one with the most files, then the one with the same name', async () => {
+            assert.strictEqual(await best('two', ['f2:src/a.ts', 'f2:c.ts']), '>f2: 2 clear');
+            assert.strictEqual(await best('two', ['f2:c.ts']), '>f2: 1');
+            assert.strictEqual(await best('two', ['f1:src/a.ts', 'f1:c.ts', 'f2:c.ts']), '>f1: 2');
+            assert.strictEqual(await best('two', ['f1:c.ts', 'f2:c.ts']), '>f2: 1');
+            assert.strictEqual(await best('two', []), '>f2: 0');
+            assert.strictEqual(await best('two', ['f1:a.ts', 'f1:lib/b.ts']), 'src>f1: 2');
+        });
+
+        test('a subfolder of an open folder', async () => {
+            let mapping = mappingToSubfolder('c.ts', { folder: 'f1', path: 'x/two/c.ts' }) ?? assert.fail();
+            assert.strictEqual(await best('two', ['f1:x/two/c.ts', 'f1:x/two/src/a.ts', 'f2:c.ts'], [mapping]), '>f1:x/two 2');
+            assert.strictEqual(mappingToSubfolder('c.ts', { folder: 'f1', path: 'abc.ts' }), undefined);
+            assert.strictEqual(mappingToSubfolder('c.ts', { folder: 'f1', path: 'c.ts' }), undefined);
+        });
+
+        test('paths never leave the folder', () => {
+            assert.strictEqual(mapPath({ from: 'src', to: { folder: 'f1', path: '' } }, 'src'), undefined);
+            assert.strictEqual(mapPath({ from: 'src', to: { folder: 'f1', path: '' } }, 'src2/a.ts'), undefined);
+        });
+
+        test('samples are spread over all files', () => {
+            let many = Array.from({ length: 1000 }, (_, i) => String(i).padStart(4, '0'));
+            assert.deepStrictEqual(sampleFiles([...many, ...many], 4), ['0000', '0250', '0500', '0750']);
+        });
+    });
+});

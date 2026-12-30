@@ -1,6 +1,8 @@
 import * as path from 'path';
 import { BookmarkList, ListChange, ListData } from '../core/bookmark_list';
-import { parseBookmarks, parseTracking, serializeBookmarks, serializeTracking } from '../core/data_format';
+import {
+    parseBookmarks, parseTracking, serializeBookmarks, serializeCombined, SerializeOptions, serializeTracking
+} from '../core/data_format';
 import { CarryOver, CarryOverOffer } from './carry_over';
 import { SafeFile } from './safe_file';
 
@@ -218,20 +220,22 @@ export class Storage {
             this.unsaved.tracking ||= unsaved.tracking;
             throw error;
         }
-        if (unsaved.bookmarks) {
-            await this.saveCarryOver();
-        }
+        await this.saveCarryOver();
     }
 
     private async saveCarryOver() {
         let data = this.list?.getData();
         if (data !== undefined) {
-            await this.options.carryOver?.save(this.serialize(data), data.bookmarks.length === 0);
+            await this.options.carryOver?.save(serializeCombined(data, this.serializeOptions()), data.bookmarks.length === 0);
         }
     }
 
     private serialize(data: ListData): string {
-        return serializeBookmarks(data, { includeLineText: this.storeLineText, savedAt: new Date() });
+        return serializeBookmarks(data, this.serializeOptions());
+    }
+
+    private serializeOptions(): SerializeOptions {
+        return { includeLineText: this.storeLineText, savedAt: new Date() };
     }
 
     // Not queued, as VS Code drops what is still waiting when the window closes.

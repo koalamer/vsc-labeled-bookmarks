@@ -20,8 +20,40 @@ export interface SerializeOptions {
     readonly savedAt: Date;
 }
 
+// What a file with bookmarks from someone else may contain at most.
+export const maxImportSize = 10 * 1024 * 1024; // bytes
+export const maxImportBookmarks = 10000;
+export const tooLarge = 'it is larger than 10 MB';
+const maxImportFolderName = 100;
+const maxImportVersions = 1000; // of one file
+
 export function serializeBookmarks(data: ListData, options: SerializeOptions): string {
+    return JSON.stringify(describeBookmarks(data, options));
+}
+
+// Bookmarks together with their placement history, in one file. Which content of a file
+// the bookmarks belong to is left out, so that they are compared with the file again.
+export function serializeCombined(data: ListData, options: SerializeOptions): string {
+    return JSON.stringify(describeCombined(data, options));
+}
+
+// As serializeCombined, but without the locations of the folders.
+export function serializeExport(data: ListData, options: SerializeOptions): string {
     return JSON.stringify({
+        ...describeCombined(data, options),
+        folders: data.folders.map(({ id, name }) => ({ id, name })),
+    });
+}
+
+function describeCombined(data: ListData, options: SerializeOptions) {
+    return {
+        ...describeBookmarks(data, options),
+        files: describeFiles((data.trackedFiles ?? []).filter(file => file.placements.length > 0), false),
+    };
+}
+
+function describeBookmarks(data: ListData, options: SerializeOptions) {
+    return {
         format: bookmarkFormat,
         version: formatVersion,
         savedAt: options.savedAt.toISOString(),
@@ -41,41 +73,108 @@ export function serializeBookmarks(data: ListData, options: SerializeOptions): s
             state: bookmark.state,
             uncertain: bookmark.uncertain ? true : undefined,
         })),
-    });
+    };
 }
 
 export function serializeTracking(files: ReadonlyArray<TrackedFile>): string {
     return JSON.stringify({
         format: trackingFormat,
         version: formatVersion,
-        files: files.map(file => ({
-            folder: file.folder,
-            path: file.path,
-            contentId: file.contentId,
-            versions: file.versions.map(({ id, blob, commit, path }) => ({ id, blob, commit, path })),
-            placements: file.placements.map(({ bookmark, version, line, afterLine, offset, confirmed }) =>
-                ({ bookmark, version, line, afterLine, offset, confirmed })
-            ),
-        })),
+        files: describeFiles(files, true),
     });
+}
+
+function describeFiles(files: ReadonlyArray<TrackedFile>, withContentId: boolean) {
+    return files.map(file => ({
+        folder: file.folder,
+        path: file.path,
+        contentId: withContentId ? file.contentId : undefined,
+        versions: file.versions.map(({ id, blob, commit, path }) => ({ id, blob, commit, path })),
+        placements: file.placements.map(({ bookmark, version, line, afterLine, offset, confirmed }) =>
+            ({ bookmark, version, line, afterLine, offset, confirmed })
+        ),
+    }));
 }
 
 // Saved files can be changed by other programs, so everything in them is checked.
 export function parseBookmarks(text: string): ParseResult<ListData> {
-    return parse(text, bookmarkFormat, ['folders', 'groups', 'bookmarks'], (lists, skip) => {
-        let folders = readList(lists.folders, readFolder, folder => [folder.id], skip);
-        let groups = readList(lists.groups, readGroup, group => [group.id, 'name:' + group.name], skip);
-        let folderIds = new Set(folders.map(folder => folder.id));
-        let groupIds = new Set(groups.map(group => group.id));
-        let bookmarks = readList(lists.bookmarks, readBookmark, bookmark => [bookmark.id], skip).filter(bookmark => {
-            let isKnown = folderIds.has(bookmark.folder) && groupIds.has(bookmark.group);
-            if (!isKnown) {
-                skip();
-            }
-            return isKnown;
-        });
-        return { folders, groups, bookmarks };
+    return parse(text, bookmarkFormat, ['folders', 'groups', 'bookmarks'], readBookmarkLists);
+}
+
+// Without placement histories, all bookmarks are still there.
+export function parseCombined(text: string): ParseResult<ListData> {
+    return parse(text, bookmarkFormat, ['folders', 'groups', 'bookmarks'], (lists, skip, content) => {
+        let files = Array.isArray(content.files) ? content.files : [];
+        return {
+            ...readBookmarkLists(lists, skip),
+            trackedFiles: readList(files, value => readTrackedFile(value, () => { }), file => [fileKey(file)], () => { }),
+        };
     });
+}
+
+// Anyone can have made the file, so it is accepted only if everything in it is valid.
+export function parseImport(text: string): ParseResult<ListData> {
+    if (Buffer.byteLength(text, 'utf8') > maxImportSize) {
+        return { result: 'invalid', reason: tooLarge };
+    }
+    let parsed = parse(text, bookmarkFormat, ['folders', 'groups', 'bookmarks'], (lists, skip, content): ListData => {
+        let { files = [] } = content;
+        if (!Array.isArray(files)) {
+            skip();
+            files = [];
+        }
+        // the locations mean nothing here, and are missing in exports
+        let folders = lists.folders.map(folder => isObject(folder) ? { ...folder, uri: '' } : folder);
+        return {
+            ...readBookmarkLists({ ...lists, folders }, skip),
+            trackedFiles: readList(files as Array<unknown>, value => readTrackedFile(value, skip), file => [fileKey(file)], skip),
+        };
+    }, ({ bookmarks }) => bookmarks.length > maxImportBookmarks
+        ? `it has more than ${maxImportBookmarks} bookmarks` : undefined);
+    if (parsed.result !== 'ok') {
+        return parsed;
+    }
+    let { folders, groups, bookmarks, trackedFiles = [] } = parsed.data;
+    if (parsed.skipped > 0) {
+        return { result: 'invalid', reason: `it has invalid entries (${parsed.skipped})` };
+    }
+    return {
+        ...parsed,
+        data: {
+            groups, bookmarks,
+            folders: folders.map(folder => ({
+                ...folder, name: cleanText(folder.name).trim().substring(0, maxImportFolderName) || 'folder'
+            })),
+            trackedFiles: trackedFiles.map(limitVersions),
+        },
+    };
+}
+
+// The latest versions are at the end.
+function limitVersions(file: TrackedFile): TrackedFile {
+    if (file.versions.length <= maxImportVersions) {
+        return file;
+    }
+    let versions = file.versions.slice(-maxImportVersions);
+    let ids = new Set(versions.map(({ id }) => id));
+    return { ...file, versions, placements: file.placements.filter(({ version }) => ids.has(version)) };
+}
+
+function readBookmarkLists(
+    lists: { [name in 'folders' | 'groups' | 'bookmarks']: Array<unknown> }, skip: () => void
+): ListData {
+    let folders = readList(lists.folders, readFolder, folder => [folder.id], skip);
+    let groups = readList(lists.groups, readGroup, group => [group.id, 'name:' + group.name], skip);
+    let folderIds = new Set(folders.map(folder => folder.id));
+    let groupIds = new Set(groups.map(group => group.id));
+    let bookmarks = readList(lists.bookmarks, readBookmark, bookmark => [bookmark.id], skip).filter(bookmark => {
+        let isKnown = folderIds.has(bookmark.folder) && groupIds.has(bookmark.group);
+        if (!isKnown) {
+            skip();
+        }
+        return isKnown;
+    });
+    return { folders, groups, bookmarks };
 }
 
 export function parseTracking(text: string): ParseResult<ReadonlyArray<TrackedFile>> {
@@ -92,17 +191,18 @@ type Fields = { readonly [key: string]: unknown };
 
 function parse<T, K extends string>(
     text: string, format: string, listNames: Array<K>,
-    read: (lists: { [name in K]: Array<unknown> }, skip: () => void) => T
+    read: (lists: { [name in K]: Array<unknown> }, skip: () => void, content: Fields) => T,
+    findProblem: (lists: { [name in K]: Array<unknown> }) => string | undefined = () => undefined
 ): ParseResult<T> {
     let content: unknown;
     try {
         content = JSON.parse(text);
     } catch {
-        return { result: 'invalid', reason: 'not a JSON file' };
+        return { result: 'invalid', reason: 'it is not a JSON file' };
     }
 
     if (!isObject(content) || content.format !== format) {
-        return { result: 'invalid', reason: 'not a file of this kind' };
+        return { result: 'invalid', reason: 'it is not a file of this kind' };
     }
     if (!isCount(content.version) || content.version < 1) {
         return { result: 'invalid', reason: 'the format version is missing' };
@@ -120,8 +220,13 @@ function parse<T, K extends string>(
         lists[name] = list;
     }
 
+    let problem = findProblem(lists);
+    if (problem !== undefined) {
+        return { result: 'invalid', reason: problem };
+    }
+
     let skipped = 0;
-    let data = read(lists, () => { skipped++; });
+    let data = read(lists, () => { skipped++; }, content);
     return { result: 'ok', data, skipped };
 }
 

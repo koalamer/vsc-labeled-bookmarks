@@ -3,6 +3,8 @@ import { Folder, FileRef } from '../core/model';
 import { OpenedWorkspace, takeCarryOver } from '../open_workspace';
 import { CarryOverOffer } from '../storage/carry_over';
 import { confirm } from './dialogs';
+import { Exporter } from './exporter';
+import { chooseSubfolder } from './folder_picker';
 import { countText } from './presentation';
 import { Settings } from './settings';
 
@@ -12,7 +14,11 @@ export class Prompts {
     private readonly asked = new Set<string>(); // ids of missing folders
     private readonly subscriptions: Array<{ dispose: () => void }>;
 
-    constructor(private readonly workspace: OpenedWorkspace, private readonly settings: Settings) {
+    constructor(
+        private readonly workspace: OpenedWorkspace,
+        private readonly settings: Settings,
+        private readonly exporter: Exporter
+    ) {
         this.subscriptions = [
             workspace.list.onDidChange(({ folders }) => {
                 if (folders) {
@@ -103,20 +109,22 @@ export class Prompts {
         }
     }
 
-    private async askAboutMissingFolder({ id, name }: Folder) {
+    private async askAboutMissingFolder(folder: Folder) {
+        let { id, name } = folder;
         let { list } = this.workspace;
         let isMissing = () => list.missingFolders.some(folder => folder.id === id);
-        let count = () => list.getData().bookmarks.filter(({ folder }) => folder === id).length;
+        let count = () => list.getData().bookmarks.filter(bookmark => bookmark.folder === id).length;
         if (!isMissing() || count() === 0) {
             this.asked.delete(id);
             return;
         }
 
         let move = 'Move to Another Folder…';
+        let exportAndDelete = 'Export and Delete…';
         let remove = 'Delete';
         let answer = await vscode.window.showWarningMessage(
             `The folder "${name}" is no longer part of the workspace. What should happen to its ${countText(count(), 'bookmark')}?`,
-            move, remove
+            move, exportAndDelete, remove
         );
         if (answer === move) {
             let target = await this.pickTarget();
@@ -126,6 +134,10 @@ export class Prompts {
                 void vscode.window.showInformationMessage(
                     `Moved ${countText(before - leftOut, 'bookmark')}.` + (leftOut > 0 ? ` Already present: ${leftOut}.` : '')
                 );
+            }
+        } else if (answer === exportAndDelete && isMissing()) {
+            if (await this.exporter.exportFolder(folder) && isMissing()) {
+                list.deleteMissingFolder(id);
             }
         } else if (answer === remove && isMissing()) {
             if (count() < 2 || await confirm(`Delete the ${count()} bookmarks of the folder "${name}"?`, 'Delete')) {
@@ -153,18 +165,7 @@ export class Prompts {
         if (picked === undefined || picked.target !== undefined) {
             return picked?.target;
         }
-
-        let [chosen] = await vscode.window.showOpenDialog({
-            canSelectFiles: false,
-            canSelectFolders: true,
-            defaultUri: vscode.Uri.parse(list.folders[0].uri),
-            openLabel: 'Select Folder',
-        }) ?? [];
-        let target = chosen === undefined ? undefined : folders.locateFolder(chosen);
-        if (chosen !== undefined && target === undefined) {
-            void vscode.window.showWarningMessage('The chosen folder is not inside an open folder. Nothing was changed.');
-        }
-        return target;
+        return chooseSubfolder(list, folders);
     }
 
     // -- line text --

@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** the owner confirmed the plan on 2026-12-30. Steps 2 to 5 of the [plan](#plan) are done, on the branch `rewrite/2.0.0`. Continue with step 6, see [Notes for step 6](#notes-for-step-6).
+**Next action:** the owner confirmed the plan on 2026-12-30. Steps 2 to 6 of the [plan](#plan) are done, on the branch `rewrite/2.0.0`. Continue with step 7, see [Notes for step 7](#notes-for-step-7).
 
 ## Where things stand
 
@@ -245,7 +245,7 @@ Worked out with the owner on 2026-12-30. Final: the owner confirmed the summary.
   - *Merge* (default): add to the existing group, which keeps its own icon.
   - *Skip:* leave these groups out.
   - *Replace:* delete the existing group's bookmarks and take over the imported icon, after confirming with their number.
-  - *Rename:* import as a new group, such as "default (2)".
+  - *Rename:* import as a new group, such as "default (2)". The preview shows the new names (owner, 2026-12-30).
 - **Missing file:** import the bookmark as dormant. If only a subfolder of the exported folder is open, bookmarks outside it are left out, and the preview gives their number.
 - **Preview:** one summary with the numbers of added, already present, dormant and left out bookmarks, with Import and Cancel. Nothing changes before Import is pressed.
 - **Unchanged by an import:** the active group and the hide switches.
@@ -346,7 +346,7 @@ Work on the branch `rewrite/2.0.0`, made from `release/1.1.12`, which has the te
 3. **Folders and storage:** workspace folders, saving and loading, migration from 1.x, carry-over copy. Load data first, then create objects and register commands, so that no dummy classes are needed. **Done,** in `src/storage/`, `src/workspace_folders.ts` and `src/open_workspace.ts`. The old extension doesn't use it yet.
 4. **User interface:** decorations, tree view, status bar, commands, popups, settings, shortcuts. One decoration type per icon, with labels set per range through `renderOptions`. Replaces the old code, which is then removed. From here on the extension can be used daily. **Done,** in `src/ui/`, `src/edit_events.ts` and `src/extension.ts`.
 5. **Outside changes:** git access, placement history, text search as the fallback, uncertain and dormant bookmarks. **Done,** in `src/git/`, `src/git_access.ts`, `src/file_checks.ts`, `src/core/file_diff.ts` and `src/core/placement_history.ts`.
-6. **Import and export.**
+6. **Import and export.** **Done,** in `src/core/import_export.ts`, `src/core/folder_mapping.ts`, `src/ui/exporter.ts` and `src/ui/importer.ts`.
 7. **Release:** README, changelog, a check of the marketplace's handling of older VS Code versions, then the pre-release and 2.0.0.
 
 **For the changelog,** changes that users of 1.x will notice:
@@ -367,8 +367,8 @@ The development tools were upgraded before the rewrite (`f92c9a8`), and `npm aud
 - `@types/node` 20 and `@types/vscode` 1.97: catch APIs that the oldest supported VS Code (1.97, with Node 20) may lack. Raised in step 4.
 - `overrides` in `package.json`: mocha 12 asks for vulnerable `glob` and `minimatch` versions. Remove once mocha updates.
 
-### Notes for step 6
-What the code offers after step 5 (2026-12-30):
+### Notes for step 7
+What the code offers after step 6 (2026-12-30):
 
 **Where things are**
 - `src/extension.ts` only creates the parts and connects them. If the data is newer or can't be loaded, every command just shows the reason.
@@ -381,7 +381,7 @@ What the code offers after step 5 (2026-12-30):
 **How checking works**
 - **Open files are followed:** after its first check, every edit moves the bookmarks along, so only the ones that an outside change touches are placed again. All others are compared by `contentId`.
 - **A tracked file without `contentId`** counts as never checked. `BookmarkList.forgetContent` causes that on purpose, for files that went missing and for imported bookmarks.
-- **Changes of the list have a third cause, `import`** (besides `user` and `tracking`): the positions come from elsewhere and have to be checked. The import of step 6 should use it. Positions with the cause `user` are recorded as confirmed.
+- **Changes of the list have a third cause, `import`** (besides `user` and `tracking`): the positions come from elsewhere and have to be checked. The import uses it. Positions with the cause `user` are recorded as confirmed.
 
 **Choices made in step 5** (Claude, 2026-12-30)
 - Files that git converts (Git LFS and other filters, `working-tree-encoding`) are handled without git, as their committed versions say nothing about lines.
@@ -395,19 +395,33 @@ What the code offers after step 5 (2026-12-30):
 - Turning git on or trusting the workspace records placements, but doesn't search again for bookmarks that became dormant or uncertain before. The next change of their file does.
 - Not tried: Windows, macOS, remote windows, very large repositories.
 
-**For step 6**
-- "Export and delete" is missing from the question about a missing folder (`src/ui/prompts.ts`), and export and import from the menu of the tree view.
-- `parseBookmarks` and `parseTracking` skip invalid entries and count them. An import has to reject a file with any invalid entry.
-- The carry-over copy has no placement history (Claude, 2026-12-30), as that needs the combined file format. Bookmarks, dormant ones included, are complete.
+**How import and export work**
+- `src/core/data_format.ts` writes and checks the file. `parseImport` rejects it for a single invalid entry, `parseBookmarks` (for our own data) skips and counts them.
+- `planImport` translates an export into the terms of the workspace, `runImport` applies it. The preview runs the same code on a copy of the list, so its numbers can't differ from the result.
+- `src/core/folder_mapping.ts` rates the possible folder mappings by how many of up to 50 bookmarked files are there. `src/ui/importer.ts` also searches the open folders for subfolders that have some of the files.
+- After an import, the files concerned are checked four at a time, like at the start. This follows renames that git knows about.
+
+**Choices made in step 6** (Claude, 2026-12-30)
+- The folder question is skipped if the only open folder with the export's folder name has more than half of the sampled files.
+- Imported bookmarks whose file is behind a link that leads out of the open folders become dormant, like those of missing files. The preview doesn't tell the two apart, so that it says nothing about files outside.
+- Bookmarks of skipped folders and skipped groups count as left out. Those of groups that weren't ticked don't count at all.
+- If two exported folders are mapped to the same one, bookmarks that both have are added once.
+- With `storeLineText` off, exports have no line text, and the question about it is skipped.
+- An export is checked with the import's own code before it is written, as "Export and Delete" relies on it. If it is over the limits, the placement history is left out. If that isn't enough, nothing is written and a message says so.
+- At most the latest 1000 versions per file are imported, so that a bad file can't freeze the editor.
+- Exports of missing folders contain only the groups that have bookmarks there. The normal export leaves missing folders out.
+- The carry-over copy now has the placement history too.
+
+**Limit:** importing the same export again after its bookmarks have moved adds them a second time, as only the same line, group and label count as already present.
 
 **Choices made in step 4** (Claude, 2026-12-30)
 - Ticking bookmarks in a popup list and confirming deletes them without another question. Deleting groups with bookmarks, or several bookmarks of a file in the tree view, asks first.
 - Next and previous also have their shortcut when no editor is open, but not while the terminal has the focus.
 - Cancelling the question about deleting saved line text turns the setting on again.
 
-**Tried in real windows** (Linux): adding a second folder with the carry-over question, and removing the first one with "Move to Another Folder…" (1.151.1). Icons, tree view, popups and status bar with screenshots (1.97.0 and 1.151.1). Not tried: saving an untitled workspace, light themes, remote windows.
+**Tried in real windows** (Linux): adding a second folder with the carry-over question, and removing the first one with "Move to Another Folder…" (1.151.1). Icons, tree view, popups and status bar with screenshots (1.97.0 and 1.151.1). Not tried: saving an untitled workspace, light themes, remote windows, and import and export by hand (its window tests answer the dialogs themselves).
 
-**Tests in 1.97:** Mocha 12 doesn't load there, as the Node in it can't `require()` ES modules. The window tests were run in 1.97.0 with Mocha 11 installed in a copy outside the repository, the last time after step 5. Decide by step 7 how to run them there regularly, for example by going back to Mocha 11.
+**Tests in 1.97:** Mocha 12 doesn't load there, as the Node in it can't `require()` ES modules. The window tests were run in 1.97.0 with Mocha 11 installed in a copy outside the repository, the last time after step 6. Decide by step 7 how to run them there regularly, for example by going back to Mocha 11.
 
 **Working with the owner:** ask before each commit and before starting a step. The owner tries things out in a real window from step 4 on.
 
@@ -679,7 +693,7 @@ Tracking file:
 - `files` holds the last seen version of each bookmarked file. `contentId` is one id for the whole file, used only to notice that it changed.
 - Real ids are random, so that imports don't collide. A group is recognised by name when importing.
 - **View settings** (active group, the two hide switches) are stored separately and not exported.
-- **Exports** are one file: the bookmark file plus `versions` and `placements`, without folder `uri` and `contentId`. They still contain file names, labels and single lines of source text, which matters when sharing one.
+- **Exports** are one file: the bookmark file plus the `files` list of the tracking file, without folder `uri` and `contentId`. The carry-over copy is the same, but with `uri`. They still contain file names, labels and single lines of source text, which matters when sharing one.
 - **Import** checks the format and version, rejects invalid files with a message and changes nothing until the last step. It then places each bookmark with the normal placement steps, and uses `lineText` if no placement is usable.
 - **A newer version than supported** is never overwritten: show a message instead.
 
@@ -835,8 +849,8 @@ Once letters on vector icons are gone, the `WithText` template and `gutter_icon_
 
 - Node 22 is installed through nvm and pinned in `.nvmrc`. If a shell can't find `node`, run `. ~/.nvm/nvm.sh` first. Node 22 support ends in April 2027.
 - `npm ci` installs the dependencies.
-- `npm run test:core`: fast tests of `src/core/`, `src/storage/` and `src/git/`, without VS Code. The git tests need git and make temporary repositories. 113 passing. If a random edit test fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` runs it for longer.
+- `npm run test:core`: fast tests of `src/core/`, `src/storage/` and `src/git/`, without VS Code. The git tests need git and make temporary repositories. 132 passing. If a random edit test fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` runs it for longer.
 - `npm run icon-font`: makes `resources/icons.ttf` from the shapes in `src/core/icons.ts`. Needed only after changing a shape.
-- `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 23 passing, in about 40 seconds. `TEST_FILE=file_checks` runs only the test files with this in their name; only `extension` and `edit_events` need the focus, so the others can run at the same time. Leave the window in front, as undo, cut and paste need the keyboard focus. `VSCODE_VERSION=1.97.0` chooses a version, but see [Notes for step 6](#notes-for-step-6) about 1.97.
+- `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 29 passing, in about 40 seconds. `TEST_FILE=file_checks` runs only the test files with this in their name; only `extension` and `edit_events` need the focus, so the others can run at the same time. Leave the window in front, as undo, cut and paste need the keyboard focus. `VSCODE_VERSION=1.97.0` chooses a version, but see [Notes for step 7](#notes-for-step-7) about 1.97.
 - `npm run lint`: clean.
 - Not tested: Windows.

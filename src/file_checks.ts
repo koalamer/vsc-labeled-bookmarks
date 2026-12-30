@@ -15,6 +15,7 @@ const typingPause = 1000;
 const gitTimeout = 5000;
 const maxFileSize = 50 * 1024 * 1024; // VS Code gives extensions no larger ones
 const checksAtOnce = 4;
+const importKey = ''; // for the timer, never the key of a file
 
 export interface GitSource {
     getGit(): Promise<Git | undefined>;
@@ -44,6 +45,7 @@ export class FileChecks {
     private readonly edited = new Map<string, vscode.TextDocument>(); // since their content id was calculated
     private readonly timers = new Map<string, NodeJS.Timeout>();
     private readonly confirmed = new Set<string>(); // bookmarks placed by the user, but not recorded yet
+    private readonly imported = new Map<string, FileRef>(); // files with imported bookmarks, to be checked
     private readonly subscriptions: Array<{ dispose: () => void }>;
     private isClosed = false;
 
@@ -91,7 +93,12 @@ export class FileChecks {
 
     // Checks every file with bookmarks.
     public async checkAll() {
-        let files = [...new Map(this.list.bookmarks.map(
+        await this.checkFiles(this.list.bookmarks);
+    }
+
+    // Not all at once, as each can start git several times.
+    private async checkFiles(refs: ReadonlyArray<FileRef>) {
+        let files = [...new Map(refs.map(
             ({ folder, path }) => [fileKey({ folder, path }), { folder, path }] as const
         )).values()];
         let next = async (): Promise<void> => {
@@ -413,6 +420,13 @@ export class FileChecks {
         }
         if (cause === 'import') {
             this.list.change('tracking', () => files.forEach(file => this.list.forgetContent(file)));
+            files.forEach((file, key) => this.imported.set(key, file));
+            this.schedule(importKey, settleTime, () => {
+                let imported = [...this.imported.values()];
+                this.imported.clear();
+                void this.checkFiles(imported);
+            });
+            return;
         }
         for (let [key, file] of files) {
             if (!this.snapshots.has(key)) {

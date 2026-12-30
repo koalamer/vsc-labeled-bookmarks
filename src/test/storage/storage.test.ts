@@ -218,6 +218,8 @@ suite('storage', () => {
             let { list, storage } = await save({ carryOver: carryOver({}) });
             assert.strictEqual(copies().length, 1);
             assert.deepStrictEqual(await offers({ ...untitled, folders: [one, two] }), ['folder: one 2']);
+            let [{ data }] = await carryOver({ ...untitled, folders: [one, two] }).findOffers();
+            assert.deepStrictEqual(data.trackedFiles, list.trackedFiles, 'with the placement history');
             assert.deepStrictEqual(await offers({ ...untitled, folders: [two] }), []);
             assert.deepStrictEqual(await offers({}), []);
 

@@ -134,6 +134,14 @@
         "icon": "$(clear-all)"
       },
       {
+        "command": "vsc-labeled-bookmarks.exportBookmarks",
+        "title": "Bookmarks: export bookmarks"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.importBookmarks",
+        "title": "Bookmarks: import bookmarks"
+      },
+      {
         "command": "vsc-labeled-bookmarks.importOldBookmarks",
         "title": "Bookmarks: import bookmarks from the old version (1.x)"
       },
@@ -479,6 +487,16 @@
           "command": "vsc-labeled-bookmarks.clearDormantBookmarks",
           "when": "view == dormantBookmarks",
           "group": "navigation"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.exportBookmarks",
+          "when": "view == bookmarksByActiveGroup",
+          "group": "1_file@1"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.importBookmarks",
+          "when": "view == bookmarksByActiveGroup",
+          "group": "1_file@2"
         }
       ],
       "view/item/context": [

@@ -723,7 +723,7 @@ function requirePath(path: string) {
 }
 
 // The same for bookmarks that would be repetitions of each other. A dormant one doesn't repeat a placed one.
-function bookmarkKey({ folder, path, line, group, label, state }: Bookmark): string {
+export function bookmarkKey({ folder, path, line, group, label, state }: Bookmark): string {
     return JSON.stringify([folder, path, line, group, label ?? '', state]);
 }
 

@@ -1,6 +1,6 @@
 import { cleanIcon, cleanLabel, ListData, newId } from './bookmark_list';
 import {
-    Bookmark, cleanText, FileRef, Folder, Group, GroupIcon, maxGroupNameLength, normalizeLineText, vectorShapes
+    Bookmark, cleanText, FileRef, Folder, freeGroupName, Group, GroupIcon, maxGroupNameLength, normalizeLineText, vectorShapes
 } from './model';
 
 // What version 1.x saved, unchecked.
@@ -25,10 +25,15 @@ export function convertOldData(
     defaultGroup: { name: string } & GroupIcon
 ): ConvertedData {
     let groups = new Map<string, Group>(); // by old name
+    // names were not checked for control characters before
+    let newName = (oldName: string) => freeGroupName(
+        cleanText(oldName).trim().substring(0, maxGroupNameLength) || defaultGroup.name,
+        name => [...groups.values()].some(group => group.name === name)
+    );
     let ensureGroup = (oldName: string, icon: GroupIcon): Group => {
         let group = groups.get(oldName);
         if (group === undefined) {
-            group = { id: newId(), name: freeName(oldName, [...groups.values()], defaultGroup.name), ...cleanIcon(icon) };
+            group = { id: newId(), name: newName(oldName), ...cleanIcon(icon) };
             groups.set(oldName, group);
         }
         return group;
@@ -70,17 +75,6 @@ export function convertOldData(
         activeGroup: typeof old.activeGroup === 'string' ? groups.get(old.activeGroup)?.id : undefined,
         leftOut: oldBookmarks.length - bookmarks.length,
     };
-}
-
-// Group names were not checked for control characters before.
-function freeName(oldName: string, groups: ReadonlyArray<Group>, defaultName: string): string {
-    let base = cleanText(oldName).trim().substring(0, maxGroupNameLength) || defaultName;
-    let name = base;
-    for (let i = 2; groups.some(group => group.name === name); i++) {
-        let ending = ` (${i})`;
-        name = base.substring(0, maxGroupNameLength - ending.length) + ending;
-    }
-    return name;
 }
 
 function readObjects(value: unknown): Array<Fields> {

@@ -6,6 +6,8 @@ import { GitAccess } from './git_access';
 import { OpenedWorkspace, openWorkspace } from './open_workspace';
 import { commandPrefix, Commands } from './ui/commands';
 import { EditorDecorations } from './ui/editor_decorations';
+import { Exporter } from './ui/exporter';
+import { Importer } from './ui/importer';
 import { Navigator } from './ui/navigator';
 import { Pickers } from './ui/pickers';
 import { Prompts } from './ui/prompts';
@@ -71,10 +73,13 @@ function connect(context: vscode.ExtensionContext, workspace: OpenedWorkspace, s
     let edits = new EditEvents(tracker, folders, checks, document => decorations.linesChanged(document));
     let navigator = new Navigator(list, folders, edits, checks);
     let pickers = new Pickers(list, folders, navigator);
+    let exporter = new Exporter(list, pickers, settings, context.globalState, () => edits.flush());
+    let importer = new Importer(list, folders, pickers, context.globalState, () => edits.flush());
     let tree = new BookmarkTreeView(list, folders);
-    let prompts = new Prompts(workspace, settings);
+    let prompts = new Prompts(workspace, settings, exporter);
     let commands = new Commands({
-        list, folders, tracker, edits, checks, navigator, pickers, settings, tree, view, state: context.workspaceState
+        list, folders, tracker, edits, checks, navigator, pickers, settings, tree, view, state: context.workspaceState,
+        exporter, importer
     });
     context.subscriptions.push(
         folders, view, tracker, decorations, edits, checks, new StatusBar(list, view), tree, prompts, commands.register()

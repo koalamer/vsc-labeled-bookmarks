@@ -9,6 +9,8 @@ import { FileRef, fileKey, Folder, isSafeRelativePath } from './core/model';
 // the files are on, as the extension runs there in remote windows too.
 export const ignoreCase = process.platform === 'win32' || process.platform === 'darwin';
 
+const checksAtOnce = 16;
+
 export function getOpenFolders(): Array<OpenFolder> {
     return (vscode.workspace.workspaceFolders ?? []).map(({ name, uri }) => ({ name, uri: uri.toString() }));
 }
@@ -69,6 +71,22 @@ export class WorkspaceFolders {
             let isGone = ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
             return isGone && realPaths.get(file.folder) !== undefined ? 'missing' : 'unknown';
         }
+    }
+
+    // The files, by fileKey, that are missing or behind a link that leads out of the open folders. The two are not told
+    // apart, as nothing outside may be found out. Those that can't be checked now don't count.
+    public async findUnavailable(files: ReadonlyArray<FileRef>): Promise<ReadonlySet<string>> {
+        let waiting = [...files];
+        let unavailable = new Set<string>();
+        let next = async () => {
+            for (let file = waiting.pop(); file !== undefined; file = waiting.pop()) {
+                if (['missing', 'outside'].includes(await this.checkFile(file))) {
+                    unavailable.add(fileKey(file));
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: checksAtOnce }, next));
+        return unavailable;
     }
 
     // As for bookmarks of a missing folder that was renamed or moved. Those whose file isn't there become dormant.

@@ -9,6 +9,8 @@ import { deleteOldData, hasOldData, readOldData } from '../open_workspace';
 import { KeyValueStore } from '../storage/storage';
 import { getOpenFolders, ignoreCase, WorkspaceFolders } from '../workspace_folders';
 import { confirm } from './dialogs';
+import { Exporter } from './exporter';
+import { Importer } from './importer';
 import { Navigator } from './navigator';
 import { Pickers } from './pickers';
 import { countText, pathText } from './presentation';
@@ -30,6 +32,8 @@ export interface CommandServices {
     readonly tree: BookmarkTreeView;
     readonly view: ViewState;
     readonly state: KeyValueStore;
+    readonly exporter: Exporter;
+    readonly importer: Importer;
 }
 
 interface CursorLine {
@@ -43,7 +47,7 @@ export class Commands {
     constructor(private readonly services: CommandServices) { }
 
     public register(): vscode.Disposable {
-        let { navigator, tree, view, list, checks } = this.services;
+        let { navigator, tree, view, list, checks, exporter, importer } = this.services;
         let all: { [name: string]: (...args: Array<any>) => unknown } = {
             toggleBookmark: () => this.toggleBookmark(),
             toggleLabeledBookmark: () => this.toggleLabeledBookmark(),
@@ -87,6 +91,8 @@ export class Commands {
             moveTreeItemToCursor: (node?: TreeNode) => this.withBookmark(node, bookmark => this.moveToCursor(bookmark)),
             confirmTreeItemPosition: (node?: TreeNode) => this.withBookmark(node, bookmark => this.confirmPosition(bookmark)),
 
+            exportBookmarks: () => exporter.exportBookmarks(),
+            importBookmarks: () => importer.importBookmarks(),
             importOldBookmarks: () => this.importOldBookmarks(),
             deleteOldData: () => this.deleteOldData(),
         };

@@ -73,6 +73,16 @@ export function fileKey(file: FileRef): string {
     return file.folder + '\n' + file.path;
 }
 
+// The name itself, or one such as "name (2)" if it is taken.
+export function freeGroupName(base: string, isTaken: (name: string) => boolean): string {
+    let name = base;
+    for (let i = 2; isTaken(name); i++) {
+        let ending = ` (${i})`;
+        name = base.substring(0, maxGroupNameLength - ending.length) + ending;
+    }
+    return name;
+}
+
 export function normalizeLineText(text: string): string {
     return text.trim().substring(0, maxLineTextLength).trimEnd();
 }

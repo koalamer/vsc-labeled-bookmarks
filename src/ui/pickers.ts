@@ -1,9 +1,9 @@
 import * as vscode from 'vscode';
 import { BookmarkList } from '../core/bookmark_list';
-import { Bookmark, Group, GroupIcon, vectorShapes } from '../core/model';
+import { Bookmark, Folder, Group, GroupIcon, vectorShapes } from '../core/model';
 import { WorkspaceFolders } from '../workspace_folders';
 import { Navigator } from './navigator';
-import { bookmarkIconUri, countText, escapeIcons, iconUri, pathText, presentLineText, sortedGroups } from './presentation';
+import { bookmarkIconUri, countText, escapeIcons, folderName, iconUri, pathText, presentLineText, sortedGroups } from './presentation';
 import { SettingValues } from './settings';
 
 interface Item<T> extends vscode.QuickPickItem {
@@ -50,10 +50,29 @@ export class Pickers {
         return (await vscode.window.showQuickPick(this.groupItems(groups), { placeHolder }))?.value;
     }
 
-    public async pickGroups(placeHolder: string): Promise<ReadonlyArray<Group> | undefined> {
+    // The groups can also be those of an export, which need a description of their own.
+    public async pickGroups(placeHolder: string, options: {
+        readonly groups?: ReadonlyArray<Group>, readonly areAllPicked?: boolean, readonly describe?: (group: Group) => string
+    } = {}): Promise<ReadonlyArray<Group> | undefined> {
+        let { groups = sortedGroups(this.list), areAllPicked = false, describe } = options;
+        let items = this.groupItems(groups).map(item => ({
+            ...item, picked: areAllPicked, description: describe?.(item.value) ?? item.description
+        }));
         let picked = await vscode.window.showQuickPick(
-            this.groupItems(sortedGroups(this.list)), { placeHolder, canPickMany: true }
+            items, { placeHolder, canPickMany: true, ignoreFocusOut: areAllPicked }
         );
+        return picked?.map(({ value }) => value);
+    }
+
+    // All are ticked at first.
+    public async pickFolders(placeHolder: string): Promise<ReadonlyArray<Folder> | undefined> {
+        let count = (id: string) => this.list.bookmarks.filter(({ folder }) => folder === id).length;
+        let picked = await vscode.window.showQuickPick(this.list.folders.map((folder): Item<Folder> => ({
+            label: escapeIcons(folderName(this.list, { folder: folder.id, path: '' }) ?? folder.name),
+            description: countText(count(folder.id), 'bookmark'),
+            picked: true,
+            value: folder,
+        })), { placeHolder, canPickMany: true, ignoreFocusOut: true });
         return picked?.map(({ value }) => value);
     }
 

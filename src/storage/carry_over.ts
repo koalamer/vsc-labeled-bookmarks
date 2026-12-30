@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import { ListData } from '../core/bookmark_list';
-import { parseBookmarks } from '../core/data_format';
+import { parseCombined } from '../core/data_format';
 import { OpenFolder } from '../core/locations';
 import { deleteFile, isNotFound, writeWhole } from './safe_file';
 
@@ -102,7 +102,7 @@ export class CarryOver {
             }
             throw error;
         }
-        let parsed = parseBookmarks(text);
+        let parsed = parseCombined(text);
         return parsed.result === 'ok' && parsed.data.bookmarks.length > 0 ? parsed.data : undefined;
     }
 
