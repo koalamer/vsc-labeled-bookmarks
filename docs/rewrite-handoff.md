@@ -9,19 +9,20 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** planning is finished and waits for the owner's final confirmation. **Do not start implementing before that.** Then begin with step 2 of the [plan](#plan).
+**Next action:** the owner confirmed the plan on 2026-12-30. Work on step 2 of the [plan](#plan), on the branch `rewrite/2.0.0`.
 
 ## Where things stand
 
 | Branch | Commit | State |
 |---|---|---|
 | `main` | `c11e393` | Released 1.1.11 |
-| `release/1.1.12` | `f92c9a8` | Bug fixes and tests (`c1b2cca`), Node pin (`9644b48`), tooling upgrade (`f92c9a8`), committed locally. **Not pushed, merged or published.** |
+| `release/1.1.12` | `f92c9a8` | Bug fixes and tests (`c1b2cca`), Node pin (`9644b48`), tooling upgrade (`f92c9a8`), committed locally. **Not pushed, merged or published, and it stays that way.** |
+| `rewrite/2.0.0` | | The rewrite, made from `release/1.1.12`. Local only. |
 | `origin/selectable-storage` | `a90865e` | Unreleased 2021-2022 experiment (calls itself 1.1.13). Source of ideas, not to be merged. |
 
 This document is committed on `release/1.1.12`, after the commits listed above. It is not part of the extension package.
 
-**No more bug fixes for 1.x** (owner, 2026-12-30). Whether 1.1.12 will still be released wasn't said. If so, left for the owner: try the extension (F5), especially renaming and deleting a folder that has bookmarks in it; merge; build the VSIX file and publish it by hand. Pushing isn't possible at the moment, see [Releasing the rewrite](#releasing-the-rewrite). The changelog date is 2026-12-29.
+**1.1.12 stays unreleased,** and 1.x gets no more bug fixes (owner, 2026-12-30). 2.0.0 replaces the code it fixes.
 
 ## Decisions
 
@@ -335,7 +336,7 @@ Use `shift+alt+b` for all prefixed shortcuts. It is unused in all three default 
 
 ## Plan
 
-Work on a new branch made from `release/1.1.12`, which has the tests and the upgraded tools. Each step ends with its tests passing.
+Work on the branch `rewrite/2.0.0`, made from `release/1.1.12`, which has the tests and the upgraded tools. Each step ends with its tests passing.
 
 1. **Safety net and tools.** Done.
 2. **Core without `vscode`:** bookmark list, data format, navigation order, icons, and the change tracker for typing, undo, and cut and paste. With the random edit test.
@@ -363,9 +364,9 @@ The development tools were upgraded before the rewrite (`f92c9a8`), and `npm aud
 
 ### Check in a real VS Code window first
 - ~~Do gutter icons work from `data:` URIs?~~ **Yes,** so no icon files are needed. Checked on 2026-12-30 with screenshots on Linux, in 1.97.0 and 1.151.1: base64 and percent-encoded URIs, in the gutter and the tree view, including transparency and emoji. One decoration type with a different label per range (`renderOptions`) works too.
-- Before step 4: does a bookmark icon still keep a breakpoint from being placed by mouse click? "Hide all" stays either way, but the README note may be outdated.
+- ~~Does a bookmark icon still keep a breakpoint from being placed by mouse click?~~ **Yes,** checked on 2026-12-30 in 1.97.0 and 1.151.1 on Linux, with simulated clicks. A click on the icon does nothing, while the same line without the icon, and other lines, get a breakpoint. The command behind F9 works with the icon shown. Right-clicking the icon offers "Add Breakpoint" (seen in 1.151.1, not clicked). So the README note stays valid, and should mention F9 and the right-click menu.
 - ~~Is `document.isDirty` a reliable sign of an outside change?~~ **Not by itself,** see [What an outside change looks like](#what-an-outside-change-looks-like).
-- Before step 5: in what order do file changes and git events arrive on checkout?
+- ~~In what order do file changes and git events arrive on checkout?~~ **The file change comes first,** see [Order of events on checkout](#order-of-events-on-checkout).
 
 ### Edit tracking design
 - **Undo and cut/paste:** keep recently removed bookmarks and restore them when the same text is inserted again. `event.reason` tells undo and redo apart from other edits.
@@ -469,9 +470,22 @@ Tested on 2026-12-30 in 1.97.0 and 1.151.1 on Linux, with a 100-line file open a
 | Outside change, or reverting the file | `false` | none | None, or one with `isDirty` still `false` |
 | Undo or redo | Old value | Undo or redo | Only if `isDirty` changes |
 
-So a change with `isDirty` `false` and no `reason` is an outside change only if no event with `isDirty` `true` follows. The tracker has to hold back that decision briefly, and must not make a bookmark dormant or delete it before. How long to wait was not measured. Edits in an already unsaved file weren't recorded separately.
+So a change with `isDirty` `false` and no `reason` is an outside change only if no event with `isDirty` `true` follows. The tracker has to hold back that decision briefly, and must not make a bookmark dormant or delete it before. The event came 0.3 to 1.1 ms after the change (10 edits by command in a small file), so waiting about 50 ms is a cautious choice. After saving, events with `isDirty` `false` follow, which mean nothing here. Edits in an already unsaved file weren't recorded separately.
 
 **`git diff HEAD` with uncommitted lines,** tried in a throwaway repository: a bookmark on a committed line was found exactly after an outside change, although the file had uncommitted lines before. Uncommitted lines only show up as a block of added lines, so git gives the place of the block but not which line in it was bookmarked.
+
+### Order of events on checkout
+Tested on 2026-12-30 in 1.97.0 and 1.151.1 on Linux, with one file open and git run outside VS Code: three checkouts and a small rebase.
+
+| Moment | Time after git finished |
+|---|---|
+| The open file changes in the editor | 78 to 87 ms |
+| VS Code's git extension reports the new commit, window focused (1.151.1) | 1.1 to 3.2 s |
+| The same, window not focused (1.97.0) | Not within 6 s |
+
+- **When the file changed, the commit on disk was already the new one** in all eight cases. The git extension still named the old one in seven of them. So ask git directly for the current commit, and never use the git extension's state for it.
+- **The file change is the signal** to start, not git events. This fits the plan to wait 0.5 s after the last outside change.
+- Each checkout and the rebase arrived as a single change to the file. A rebase that takes longer, or stops at a conflict, was not tested. It may cause several changes.
 
 ### Simulation results
 Three bookmarks in one open file, using the real 1.1.11 code with a mocked API and a small longest-common-subsequence prototype for level 1:
@@ -770,4 +784,4 @@ Once letters on vector icons are gone, the `WithText` template and `gutter_icon_
 - `npm run test:unit`: fast tests with a mocked API (`src/test/unit/`). 18 passing.
 - `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 2 passing.
 - `npm run lint`: clean.
-- Not tested: Windows, and git checkouts in a real window.
+- Not tested: Windows.
