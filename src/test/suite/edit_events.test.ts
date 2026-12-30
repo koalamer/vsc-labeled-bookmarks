@@ -73,7 +73,12 @@ suite('Edit events', function () {
 	});
 
 	test('changes by another program', async () => {
-		fs.writeFileSync(file.fsPath, 'x\nb\nc\n');
+		// The window may have just opened, and VS Code misses changes until it watches the folder. Seen on macOS.
+		// Writing the same text again changes nothing if VS Code has noticed it before.
+		for (let i = 0; i < 10 && kinds.length === 0; i++) {
+			fs.writeFileSync(file.fsPath, 'x\nb\nc\n');
+			await new Promise(resolve => setTimeout(resolve, 1000));
+		}
 		await until(['outside 1 x']);
 		await editor.edit(edit => edit.insert(new vscode.Position(0, 0), '1'));
 		await until(['outside 1 x', 'edit 1 1x']);
