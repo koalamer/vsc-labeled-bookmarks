@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** continue the [planning interview](#planning-interview) with the navigation component, from Q54. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
+**Next action:** continue the [planning interview](#planning-interview) at Q65, about icons. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
 
 ## Where things stand
 
@@ -70,7 +70,7 @@ Still to be detailed: the components not marked as done in the [planning intervi
 
 ## Planning interview
 
-The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Q1 to Q53 are answered.
+The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Q1 to Q64 are answered.
 
 **How it works**
 - Questions come in rounds and are numbered through the whole interview. Each has a recommended answer that a "yes" accepts.
@@ -86,15 +86,17 @@ The owner is being interviewed about one component at a time, with the `grill-wi
 | Bookmark list, workspace folders | Done |
 | Data format, storage | Done |
 | Change tracker, git access | Done |
-| Navigation | Scopes and shortcuts decided, the rest not discussed |
+| Navigation | Done |
 | Import/export | Not discussed, apart from folder mapping and skipping identical bookmarks |
-| Icons | Technique tested, not discussed otherwise |
+| Icons | In progress. [Own icons](#own-icons-outside-the-editor) wanted in the Activity Bar, popup lists and status bar |
 | User interface | Not discussed, includes the [commands and settings](#commands-and-settings-proposal) proposal |
 
 ### Open questions
 The recommendations are Claude's.
 
-None recorded. Next: navigation.
+- **Q65, color of the disc on uncertain icons.** *Recommended:* fixed blue `#0078D4` with a white "?" and a thin white ring, as the theme's real accent color can't be read.
+- **Q66, icon font for the status bar.** *Recommended:* a small script makes it from the same shapes. Script and font are both in the repository.
+- **Q67, dormant icon.** *Recommended:* the group's icon, strongly faded, without a disc.
 
 ### Testing facts in a real window
 The checks so far used a throwaway extension outside the repository, started with `--extensionDevelopmentPath`, a temporary `--user-data-dir` and `--extensions-dir`, and `--disable-workspace-trust`. Clear the `VSCODE_*` and `ELECTRON_RUN_AS_NODE` environment variables first. Results were read from a file the extension wrote. Screenshots and key presses went through `--remote-debugging-port`. VS Code 1.151.1 is in `.vscode-test/`. Other versions can be downloaded with `downloadAndUnzipVSCode` from `@vscode/test-electron`. A window opens for a few seconds.
@@ -233,7 +235,40 @@ Today next and previous go through the active group in all files, and wrap aroun
 | Active group in file | Current | Active | Decided |
 | All groups in file | Current | All | Decided |
 
-Each scope has its own next and previous commands and shortcuts, and the existing commands don't change. The two hide switches have no effect on any scope. *Proposed by Claude:* within a file, wrap around as well.
+Each scope has its own next and previous commands and shortcuts, and the existing commands don't change. The two hide switches have no effect on any scope.
+
+**Decided** (2026-12-30)
+- **Wrapping:** the in-file scopes wrap around within the file. No message when wrapping.
+- **Nothing to go to:** a short status bar message that disappears after a few seconds, such as `No bookmarks of group "default" in this file`. It says so if only dormant bookmarks are left. No popup.
+- **No open editor,** or a file outside every folder: in the scope covering all files, next goes to the first bookmark and previous to the last. The in-file scopes need an editor.
+- **Tabs:** next and previous open files in VS Code's preview tab. Files already open stay as they are. Choosing from the popup list opens a permanent tab. Needs a changelog entry.
+- **Expanding the selection** stays as it is: active group, current file, no wrapping, no version for all groups.
+- **Popup lists** keep previewing while moving through the list, and Escape returns to where the user was. The folder name is shown when several folders are open. Previewing never changes a bookmark: if the file is missing, it becomes dormant only when chosen, or at another regular check.
+- **Uncertain bookmarks in the popup** are shown by a distinctive icon instead of the word "uncertain" (owner's idea, 2026-12-30).
+- **Details:** a saved column past the end of the line means the end of the line. With several cursors, the main one counts. The target line is centred. Remote and virtual files can be jumped to.
+
+## Own icons outside the editor
+
+Wanted by the owner (2026-12-30): the extension's own bookmark icon in the Activity Bar instead of VS Code's, bookmark icons in the navigation popup, and the active group's icon in the status bar.
+
+Checked on 2026-12-30 with screenshots on Linux, in 1.97.0 and 1.151.1, same results in both:
+
+| Place | What works | Limits |
+|---|---|---|
+| Activity Bar | An SVG file from the extension | Shown in the theme's color, not its own. Fixed in `package.json`, so it can't follow the active group. |
+| Popup lists | `QuickPickItem.iconPath` with an SVG `data:` URI, in any color, emoji included | Shown at about 16 pixels: a small "?" in the corner was unreadable |
+| Status bar | Icons from an icon font in the extension (`contributes.icons`), used as `$(name)`. Unicode markers work as plain text. | No SVG. One color per status bar item, for icon and text together. |
+
+**Decided** (2026-12-30)
+- **Activity Bar icon:** an outline of the bookmark shape with the tighter corners and a letter B inside, with the line width of VS Code's own icons. It should stand apart by its shape, not by color or filling. Draft: [activity-bar-icon.svg](drafts/activity-bar-icon.svg), which the owner may still edit by hand. No such SVG exists in the storage branch or the history. The built-in bookmark icon's lines measure 1.5 pixels at the 24 pixels used there, in both versions.
+- **Uncertain icon:** the group's icon with a "?" on a disc in the bottom right corner, for every shape, emoji included. The owner wants the disc in VS Code's accent color, if possible, with a black or white "?" for contrast.
+- **Stacked icon:** gets the disc if any bookmark on the line with a visible icon is uncertain.
+- **Status bar:** two items beside each other, the icon in the group's color and the text in the normal color. Both open the group selection.
+- **Popup lists:** every popup that lists bookmarks or groups shows the group's icon.
+
+**Accent color:** an extension can't read a theme's colors. The API gives only the kind of theme (light, dark, high contrast), and `ThemeColor` can't be used inside an SVG. The number badges use `activityBarBadge.background`: `#0078D4` in Dark Modern, `#005FB8` in Light Modern, `#307E9F` in 2026 Dark and `#0069CC` in 2026 Light, with a white number in all four. A disc in `#0078D4` with a white "?" and a thin white ring was readable in the popup in both versions, also on a group icon of the same blue.
+
+The status bar needs a font file with the five vector shapes, made at development time. Icon and text can have different colors only as two separate items beside each other, which leaves a gap between them.
 
 ## Keyboard shortcuts
 
