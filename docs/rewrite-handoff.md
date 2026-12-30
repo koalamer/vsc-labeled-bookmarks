@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** continue the [planning interview](#planning-interview) with the import/export component, from Q68. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
+**Next action:** continue the [planning interview](#planning-interview) with the user interface component, from Q75. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
 
 ## Where things stand
 
@@ -70,7 +70,7 @@ Still to be detailed: the components not marked as done in the [planning intervi
 
 ## Planning interview
 
-The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Q1 to Q67 are answered.
+The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Q1 to Q74 are answered.
 
 **How it works**
 - Questions come in rounds and are numbered through the whole interview. Each has a recommended answer that a "yes" accepts.
@@ -87,14 +87,14 @@ The owner is being interviewed about one component at a time, with the `grill-wi
 | Data format, storage | Done |
 | Change tracker, git access | Done |
 | Navigation | Done |
-| Import/export | Not discussed, apart from folder mapping and skipping identical bookmarks |
+| Import/export | All questions answered, summary not confirmed yet |
 | Icons | Done |
 | User interface | Not discussed, includes the [commands and settings](#commands-and-settings-proposal) proposal |
 
 ### Open questions
 The recommendations are Claude's.
 
-None recorded. Next: import/export.
+None recorded. Next: the summary of import/export, then the user interface.
 
 ### Testing facts in a real window
 The checks so far used a throwaway extension outside the repository, started with `--extensionDevelopmentPath`, a temporary `--user-data-dir` and `--extensions-dir`, and `--disable-workspace-trust`. Clear the `VSCODE_*` and `ELECTRON_RUN_AS_NODE` environment variables first. Results were read from a file the extension wrote. Screenshots and key presses went through `--remote-debugging-port`. VS Code 1.151.1 is in `.vscode-test/`. Other versions can be downloaded with `downloadAndUnzipVSCode` from `@vscode/test-electron`. A window opens for a few seconds.
@@ -222,6 +222,28 @@ Worked out with the owner on 2026-12-30. Final: the owner confirmed the summary.
 - **"Move bookmark to cursor"** in the tree view moves any bookmark, dormant and uncertain ones included, to the cursor's line, keeping its label and group. The new position counts as confirmed. One bookmark at a time, no bulk version in 2.0.0. *Possible later feature* (owner's idea): the same as an editor action, choosing the bookmark from a popup list, perhaps with uncertain and dormant ones at the top.
 - **Blank lines:** a deleted block in which all bookmarked lines are blank gets its bookmarks back only through undo. Otherwise pressing Enter could match it.
 - **Git timing:** start git 0.5 s after the last outside change, and give up after 5 s, using the text search until the next check. Constants, not settings. Bookmarks in open files shift at once by what VS Code reports, and git then corrects them. Anything typed in between is kept and applied on top.
+
+## Import and export
+
+Worked out with the owner on 2026-12-30. For the file, see [Storage format](#storage-format).
+
+**Export**
+- **Steps,** in VS Code's own popups: groups, then folders (each all ticked at first, and skipped if there is only one), then with or without line text, then the save dialog. The line text step notes that exports contain file names, labels and single lines of source code.
+- **Contents:** uncertain and dormant bookmarks and the placement history are always included, without asking.
+- **Save dialog:** starts in the last folder used for an export, at first in the home folder, so that exports aren't committed by accident. Suggested name: `my-project-bookmarks-2026-12-30.json`.
+
+**Import**
+- **Steps:** choose the file, then the groups if there are several, then the folder mapping and existing groups if needed, then the preview.
+- **Folder mapping:** suggest the mapping under which most of the bookmarked files exist, checking only inside the open folders. No question if the names match and the files are there. Otherwise a popup shows the suggestion first, then the other open folders, "Choose a subfolder…" and "Skip this folder".
+- **Groups that already exist** (same name): one choice for all of them.
+  - *Merge* (default): add to the existing group, which keeps its own icon.
+  - *Skip:* leave these groups out.
+  - *Replace:* delete the existing group's bookmarks and take over the imported icon, after confirming with their number.
+  - *Rename:* import as a new group, such as "default (2)".
+- **Missing file:** import the bookmark as dormant. If only a subfolder of the exported folder is open, bookmarks outside it are left out, and the preview gives their number.
+- **Preview:** one summary with the numbers of added, already present, dormant and left out bookmarks, with Import and Cancel. Nothing changes before Import is pressed.
+- **Unchanged by an import:** the active group and the hide switches.
+- **Limits:** more than 10 MB or 10,000 bookmarks is rejected with a message.
 
 ## Navigation scopes
 
