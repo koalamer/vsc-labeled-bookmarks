@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** continue the [planning interview](#planning-interview) at Q65, about icons. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
+**Next action:** continue the [planning interview](#planning-interview) with the import/export component, from Q68. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
 
 ## Where things stand
 
@@ -70,7 +70,7 @@ Still to be detailed: the components not marked as done in the [planning intervi
 
 ## Planning interview
 
-The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Q1 to Q64 are answered.
+The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Q1 to Q67 are answered.
 
 **How it works**
 - Questions come in rounds and are numbered through the whole interview. Each has a recommended answer that a "yes" accepts.
@@ -88,15 +88,13 @@ The owner is being interviewed about one component at a time, with the `grill-wi
 | Change tracker, git access | Done |
 | Navigation | Done |
 | Import/export | Not discussed, apart from folder mapping and skipping identical bookmarks |
-| Icons | In progress. [Own icons](#own-icons-outside-the-editor) wanted in the Activity Bar, popup lists and status bar |
+| Icons | Done |
 | User interface | Not discussed, includes the [commands and settings](#commands-and-settings-proposal) proposal |
 
 ### Open questions
 The recommendations are Claude's.
 
-- **Q65, color of the disc on uncertain icons.** *Recommended:* fixed blue `#0078D4` with a white "?" and a thin white ring, as the theme's real accent color can't be read.
-- **Q66, icon font for the status bar.** *Recommended:* a small script makes it from the same shapes. Script and font are both in the repository.
-- **Q67, dormant icon.** *Recommended:* the group's icon, strongly faded, without a disc.
+None recorded. Next: import/export.
 
 ### Testing facts in a real window
 The checks so far used a throwaway extension outside the repository, started with `--extensionDevelopmentPath`, a temporary `--user-data-dir` and `--extensions-dir`, and `--disable-workspace-trust`. Clear the `VSCODE_*` and `ELECTRON_RUN_AS_NODE` environment variables first. Results were read from a file the extension wrote. Screenshots and key presses went through `--remote-debugging-port`. VS Code 1.151.1 is in `.vscode-test/`. Other versions can be downloaded with `downloadAndUnzipVSCode` from `@vscode/test-electron`. A window opens for a few seconds.
@@ -247,9 +245,21 @@ Each scope has its own next and previous commands and shortcuts, and the existin
 - **Uncertain bookmarks in the popup** are shown by a distinctive icon instead of the word "uncertain" (owner's idea, 2026-12-30).
 - **Details:** a saved column past the end of the line means the end of the line. With several cursors, the main one counts. The target line is centred. Remote and virtual files can be jumped to.
 
-## Own icons outside the editor
+## Icons
 
-Wanted by the owner (2026-12-30): the extension's own bookmark icon in the Activity Bar instead of VS Code's, bookmark icons in the navigation popup, and the active group's icon in the status bar.
+Worked out with the owner on 2026-12-30. Final: the owner confirmed the summary.
+
+- **One set of shapes** for all icons, drawn in memory as SVG. The only icon files shipped are the Activity Bar SVG, the status bar font and the extension's logo.
+- **Disc on uncertain icons:** always `#0078D4`, with a white "?" and a thin white ring, whatever the theme.
+- **Icon font:** made by a small script from the same shapes. Script and font are both in the repository, and the font tool is a development dependency only.
+- **Dormant icon:** the group's icon, strongly faded, without a disc. Only in the tree view.
+- **Stacked icon:** only in the editor. In lists, each bookmark has its own icon.
+- **Shapes:** the bookmark gets the tighter corners everywhere, the other four stay as they are.
+- **Overview ruler:** keeps the group's color.
+
+### Own icons outside the editor
+
+Wanted by the owner: the extension's own bookmark icon in the Activity Bar instead of VS Code's, bookmark icons in the navigation popup, and the active group's icon in the status bar.
 
 Checked on 2026-12-30 with screenshots on Linux, in 1.97.0 and 1.151.1, same results in both:
 
@@ -257,11 +267,11 @@ Checked on 2026-12-30 with screenshots on Linux, in 1.97.0 and 1.151.1, same res
 |---|---|---|
 | Activity Bar | An SVG file from the extension | Shown in the theme's color, not its own. Fixed in `package.json`, so it can't follow the active group. |
 | Popup lists | `QuickPickItem.iconPath` with an SVG `data:` URI, in any color, emoji included | Shown at about 16 pixels: a small "?" in the corner was unreadable |
-| Status bar | Icons from an icon font in the extension (`contributes.icons`), used as `$(name)`. Unicode markers work as plain text. | No SVG. One color per status bar item, for icon and text together. |
+| Status bar | Icons from an icon font in the extension (`contributes.icons`), used as `$(name)`. Unicode markers work as plain text, and are shown that way. | No SVG. One color per status bar item, for icon and text together. |
 
 **Decided** (2026-12-30)
 - **Activity Bar icon:** an outline of the bookmark shape with the tighter corners and a letter B inside, with the line width of VS Code's own icons. It should stand apart by its shape, not by color or filling. Draft: [activity-bar-icon.svg](drafts/activity-bar-icon.svg), which the owner may still edit by hand. No such SVG exists in the storage branch or the history. The built-in bookmark icon's lines measure 1.5 pixels at the 24 pixels used there, in both versions.
-- **Uncertain icon:** the group's icon with a "?" on a disc in the bottom right corner, for every shape, emoji included. The owner wants the disc in VS Code's accent color, if possible, with a black or white "?" for contrast.
+- **Uncertain icon:** the group's icon with a "?" on a disc in the bottom right corner, for every shape, emoji included. The owner wanted the disc in VS Code's accent color, which can't be read (see below), so its color is fixed.
 - **Stacked icon:** gets the disc if any bookmark on the line with a visible icon is uncertain.
 - **Status bar:** two items beside each other, the icon in the group's color and the text in the normal color. Both open the group selection.
 - **Popup lists:** every popup that lists bookmarks or groups shows the group's icon.
@@ -605,7 +615,7 @@ Not yet seen by the owner.
 - `labeledBookmarks.storeLineText` (default `true`): save the text of bookmarked lines. List it under `restrictedConfigurations`, so that an untrusted workspace can't turn it back on.
 - `labeledBookmarks.useGit` (default `true`): allow running git in trusted workspaces. Restricted in the same way.
 
-**Tree view:** the three existing sections (Active Group, Inactive Groups, By File), plus a collapsed Dormant section, with a dimmed icon and the word "dormant".
+**Tree view:** the three existing sections (Active Group, Inactive Groups, By File), plus a collapsed Dormant section, with a faded icon and the word "dormant".
 
 ## Releasing the rewrite
 
