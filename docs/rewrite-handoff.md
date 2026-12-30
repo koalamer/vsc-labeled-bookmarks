@@ -1,10 +1,15 @@
 # Rewrite handoff
 
-State as of 2026-12-29. This is for whoever continues the work in a new session, with no access to the earlier conversation.
+State as of 2026-12-30. This is for whoever continues the work in a new session, with no access to the earlier conversation.
+
+**Where to find what**
+- This document: state, open decisions, plan and technical findings.
+- [GLOSSARY.md](../GLOSSARY.md): the names to use in code, documents and the user interface.
+- [docs/adr/](adr/): decisions that are hard to reverse, with their reasons. Add new ones there.
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** go through the [open decisions](#open-decisions) with the owner, starting with the [commands and settings](#commands-and-settings-proposal) proposal, which the owner has not seen yet. Then detail the module structure and the test plan. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
+**Next action:** the owner wants to plan the rewrite one main component at a time (2026-12-30). Detail each component in the order of the [component list](#components), starting with the bookmark list together with workspace folders, settling the [open decisions](#open-decisions) along the way. The test plan follows from the components. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
 
 ## Where things stand
 
@@ -20,33 +25,37 @@ Left for the owner to release 1.1.12: try the extension (F5), especially renamin
 
 ## Decisions
 
-Discussed with the owner on 2026-12-29.
+### Recorded as ADRs
+The reasons are in the ADRs. Later sections of this document hold the details.
 
-**Decided**
+| ADR | Decision | Details |
+|---|---|---|
+| [0001](adr/0001-release-the-rewrite-as-2.0.0-of-the-same-extension.md) | Release as 2.0.0 of the same extension, migrate and keep the 1.x data | [Releasing the rewrite](#releasing-the-rewrite) |
+| [0002](adr/0002-bookmarks-belong-to-the-workspace.md) | Bookmarks belong to the workspace, no file storage | [Multi-folder workspaces](#multi-folder-workspaces) |
+| [0003](adr/0003-carry-over-copy-in-global-storage.md) | Carry-over copy in global storage | [Adding a folder](#adding-a-folder) |
+| [0004](adr/0004-translate-every-change-into-line-edits.md) | Every change becomes line edits | [Git awareness](#git-awareness) |
+| [0005](adr/0005-placement-history-by-file-version.md) | Placement history by file version, common ancestor first | [Placement history](#placement-history) |
+| [0006](adr/0006-keep-dormant-bookmarks.md) | Dormant bookmarks | [Placement history](#placement-history) |
+| [0007](adr/0007-no-file-access-outside-the-workspace.md) | No file access outside the workspace folders | [Security and privacy](#security-and-privacy) |
+| [0008](adr/0008-call-git-directly.md) | Call git directly | [Git CLI](#git-cli) |
+
+### Other decisions
 - **Minimum VS Code version:** raise to 1.97. Checked in the published typings: `DocumentPasteEditProvider` is in 1.97.0 and not in 1.96.0.
-- **Git diffs:** the owner wants outside changes to a file read from git and handled like normal edits. See [Git awareness](#git-awareness).
 - **Single-letter labels:** remove the special handling (uniqueness, relocation), so that all labels are generic. The owner never used it. Existing ones become ordinary labels. Needs a changelog entry.
-- **Lost lines:** when git removes a bookmarked line, keep the bookmark as *dormant* and restore it if the line comes back through another git operation.
-- **Letters on icons:** remove them from vector icons. Unicode character icons stay as they are; circled letters can replace the old look. The command to set a group's icon character is dropped from the adoption list.
-- **Placement history:** the owner proposed keeping a limited history (10 or 20) of where each bookmark was on different commits, and preferring comparison with a parent or common ancestor over comparing sibling branches. See [Placement history](#placement-history).
-- **File versions:** identify them by git's stable content id (the blob id), as well as the commit.
-- **Git CLI:** use it for more precise comparisons. See [Git CLI](#git-cli).
-- **Dormant bookmarks:** shown in a collapsed section of the tree view, and visually marked if possible. *Proposed by Claude, no objection:* navigation skips them, they never expire, and a command clears them.
-- **Every outside change is tracked the same way,** whether made by VS Code, git or another editor. For a file that isn't open, noticing the change when the file is next opened is acceptable. Deleting a line by hand in VS Code still deletes the bookmark, apart from undo and cut/paste.
+- **Letters on icons:** remove them from vector shapes. Unicode markers stay as they are; circled letters can replace the old look. The command to set a group's icon character is dropped from the adoption list.
+- **Dormant bookmarks** are shown in a collapsed section of the tree view, and visually marked if possible. *Proposed by Claude, no objection:* navigation skips them.
 - **Adoption list:** confirmed. Later ideas are treated as new features.
 - **Multi-folder workspaces must be supported,** including two git worktrees of one repository on different branches. The original design didn't handle this.
-- **Worktrees:** separate bookmarks in each. No separate copy command: exports include the placement history, so export and import do it as well.
-- **Bookmarks belong to the workspace,** not to the folder. One of the owner's concerns: a bookmark file inside a folder could be committed and confuse other users.
-- **Folder removed from the workspace:** delete its bookmarks, after offering to export them. See [Removing a folder](#removing-a-folder).
-- **No file storage** for live bookmarks. Only workspace storage, plus export and import. The "switch" and "move" storage actions and the status bar storage location are dropped with it.
-- **Folder removal prompt closed without an answer:** keep the bookmarks hidden and ask again at the next start.
+- **No separate copy command** for worktrees or added folders: exports include the placement history, so export and import do it as well.
+- **Missing folder prompt closed without an answer:** keep its bookmarks out of sight and ask again at the next start.
 - **[Storage format](#storage-format):** accepted.
-- **Stay inside the workspace:** the extension must not do file operations outside the workspace folders, even if its stored data was tampered with. See [Security and privacy](#security-and-privacy).
-- **Old bookmarks must be migrated** into the rewritten extension.
-- **Release as version 2.0.0 of the same extension.** Keep the old data after migration, and add a command to delete it. See [Releasing the rewrite](#releasing-the-rewrite).
 - **Storing line text is optional:** a setting, on by default.
-- **Adding a second folder:** keep an extra copy of the bookmarks, warn that the storage changed, and ask whether to save the earlier bookmarks to the new storage. No separate copy command; export and import cover the rest. See [Adding a folder](#adding-a-folder).
-- **Bookmarks only in files inside an open folder.** Elsewhere, show a message suggesting to open the folder.
+- **Bookmarking a file outside every folder:** show a message suggesting to open the folder.
+- **Navigation within the current file:** two new scopes, the active group in the current file, and all groups in the current file. Separate commands and shortcuts for each, not a switchable mode. See [Navigation scopes](#navigation-scopes).
+- **[Component list](#components)** and **[glossary](../GLOSSARY.md):** accepted.
+- **Hiding is only visual** (2026-12-30): "hide all" and "hide inactive groups" affect icons, never navigation or other operations. "Hide all" exists because a bookmark icon on a line kept VS Code from placing a breakpoint there by mouse click. It also reduces clutter in the editor.
+- **Shortcut prefix** (2026-12-30): change it from `ctrl+alt+b` to a fixed `shift+alt+b`. No setting for now, because this is simpler and has no clash. Needs a changelog entry.
+- **Shortcuts:** the new navigation shortcuts are accepted. `ctrl+alt+m`, `ctrl+alt+l`, `ctrl+alt+j` and `ctrl+alt+n` stay, despite their clashes. See [Keyboard shortcuts](#keyboard-shortcuts).
 
 ## Open decisions
 
@@ -55,7 +64,7 @@ The recommendations are Claude's, not the owner's.
 1. **[Commands and settings](#commands-and-settings-proposal):** is the proposal right?
 2. **Groups linked to branches** (step 6 of the plan, git level 3): still wanted? It was Claude's idea and the owner was never asked directly. *Recommended: leave it out of 2.0.0,* and treat it as a later feature.
 
-Still to be detailed: module structure, test plan.
+Still to be detailed: each component, test plan.
 
 ## Current design
 
@@ -76,6 +85,70 @@ Leftover bookmarks after file or folder deletion; folder rename affecting simila
 - A labeled bookmark deleted while its icon is still being created leaks one decoration.
 - `deactivate()` doesn't wait for the final save, and the event listeners in `extension.ts` are not added to `context.subscriptions`.
 
+## Components
+
+Accepted by the owner on 2026-12-30. Listed in the suggested planning order; each one depends mostly on those above it.
+
+| # | Component | Responsible for | Uses `vscode` |
+|---|---|---|---|
+| 1 | Bookmark list | Bookmarks, groups, known folders, placement history as data. Answers queries, is the only place that changes them, and reports each change with one event. | No |
+| 2 | Workspace folders | Folder ids, turning folder plus relative path into a location and back, the "inside the workspace" check, noticing added and removed folders | Thin layer |
+| 3 | Data format | The versioned JSON, and checking untrusted data. Shared by storage and import/export. | No |
+| 4 | Storage | Loading, delayed saving, the carry-over copy, migration from 1.1.x, view settings | Yes |
+| 5 | Change tracker | Turning every kind of change into line edits and applying them: typing, undo, cut/copy/paste, file rename and delete, outside changes. Placement and dormant rules. | Core: no. Event sources: yes |
+| 6 | Git access | Running git safely and read-only: blob ids, diffs, common ancestor | Only to find git and check trust |
+| 7 | Navigation | Order of bookmarks, scopes, next and previous, expanding the selection, jumping | Core: no. Jumping: yes |
+| 8 | Import/export | Choosing what to export, mapping folders, conflict options, preview, merging | Core: no. Dialogs: yes |
+| 9 | Icons | Shape, colour and character to an SVG `data:` URI | No |
+| 10 | User interface | Editor decorations, tree view, status bar, commands, pickers and prompts, settings | Yes |
+
+Start-up code in `extension.ts` only creates these and connects them.
+
+- **Placement history is split:** the list stores it, the tracker decides what to record and which entry to use.
+- **The event replaces manual calls.** Today `Main` itself has to call saving, decorations, tree view and status bar after a change.
+- **Groups no longer own decorations,** as `src/group.ts` does today. Decorations are made in the user interface from the group's shape and colour.
+- **The tracker needs git, but not the other way round,** so the tracker can be tested without a repository.
+
+## Navigation scopes
+
+Today next and previous go through the active group in all files, and wrap around at the end. Expanding the selection already stays in the current file.
+
+| Scope | Files | Groups | Status |
+|---|---|---|---|
+| Active group | All | Active | Exists |
+| Active group in file | Current | Active | Decided |
+| All groups in file | Current | All | Decided |
+
+Each scope has its own next and previous commands and shortcuts, and the existing commands don't change. The two hide switches have no effect on any scope. *Proposed by Claude:* within a file, wrap around as well.
+
+## Keyboard shortcuts
+
+### Clashes with VS Code
+Checked on 2026-12-30 against the default lists for 1.151 in the `microsoft/vscode-docs` repository (`build/keybindings/`), for Linux, Windows and macOS. Other extensions and desktop shortcuts are not covered.
+
+| Ours | VS Code default | Where |
+|---|---|---|
+| `ctrl+alt+b` (old prefix of 12 shortcuts) | Toggle Secondary Side Bar | Linux, Windows |
+| `ctrl+alt+m` toggle bookmark | `sessions.compareModels` | Linux, Windows |
+| `ctrl+alt+l` toggle labeled bookmark | `workbench.action.agentSessions.toggleDetails` | Linux, Windows |
+| `ctrl+alt+j` previous bookmark | Notebook: join with next cell | macOS |
+| `ctrl+alt+n` navigate to bookmark | `list.focusAnyDown`, when a list has focus | macOS |
+
+- No clash: `ctrl+alt+k`, `shift+alt+j`, `shift+alt+k`. The Claude Code extension also uses `ctrl+alt+k` on Linux and Windows.
+- The default build task shortcut is `ctrl+shift+b`, not `ctrl+alt+b`.
+- With the same condition, an extension's shortcut wins over VS Code's. So ours work, but the side bar shortcut stops working. Confirmed in a real window.
+- When the two agent commands (`compareModels`, `toggleDetails`) are active was not determined.
+- **Windows:** Ctrl+Alt is the same as AltGr, which types characters on many layouts. VS Code avoids `ctrl+alt+letter` defaults there for this reason, according to its Keybinding Issues wiki page. Not tested with this extension.
+
+### Prefix
+Use `shift+alt+b` for all prefixed shortcuts. It is unused in all three default lists. Users who changed a shortcut themselves keep their own version.
+
+**If a setting is ever needed:** VS Code has no API for changing shortcuts, but a shortcut's `when` condition can read a setting. `package.json` can list every prefixed shortcut once per offered prefix, each with a condition such as `config.labeledBookmarks.shortcutPrefix == 'shift+alt+b'`. This worked without a restart in a throwaway extension on Linux, in 1.97.0 and 1.151.1. Only a fixed list of prefixes is possible, not free text.
+
+### Shortcuts for the new navigation commands
+- Active group in file: `ctrl+shift+alt+j` and `ctrl+shift+alt+k`. Unused by default, except for a notebook command on `ctrl+shift+alt+j` on macOS.
+- All groups in file: prefix, then `j` or `k`.
+
 ## Plan
 
 1. **Safety net and 1.1.12.** Done.
@@ -92,7 +165,8 @@ The development tools were upgraded before the rewrite (`f92c9a8`), and `npm aud
 - `overrides` in `package.json`: mocha 12 asks for vulnerable `glob` and `minimatch` versions. Remove once mocha updates.
 
 ### Check in a real VS Code window first
-- Before step 2: do gutter icons work from `data:` URIs? The API type allows any `Uri`; this is untested.
+- ~~Before step 2: do gutter icons work from `data:` URIs?~~ **Yes,** so no icon files are needed. Checked on 2026-12-30 with screenshots on Linux, in 1.97.0 and 1.151.1: base64 and percent-encoded URIs, in the gutter and the tree view, including transparency and emoji. One decoration type with a different label per range (`renderOptions`) works too.
+- Before step 2: does a bookmark icon still keep a breakpoint from being placed by mouse click? "Hide all" stays either way, but the README note may be outdated.
 - Before step 4: does the copy-side paste hook work as described below?
 - Before step 5: in what order do file changes and git events arrive on checkout?
 
@@ -226,7 +300,7 @@ Not tried: a window restored by VS Code after a restart, and saving an untitled 
 ### Adding a folder
 Adding a second folder to a plain folder window moves it to a new workspace with empty storage. This already affects 1.1.x. Extensions are restarted, so **nothing in memory survives**, and the API can't read the earlier storage. Only a copy kept elsewhere can bring the bookmarks along.
 
-**The extra copy**
+**The carry-over copy**
 - Kept in the extension's own global storage folder (`globalStorageUri`), in the normal storage format, one file per folder.
 - Only for windows with a plain folder. Workspaces that already have their own storage kept it when a folder was removed. Adding a third folder is expected to work the same, but wasn't tried.
 - Updated with every save, as there is no warning before the restart.
@@ -250,7 +324,7 @@ To check: saving an untitled workspace to a file may change the storage again.
 The VS Code typings say that `onDidChangeWorkspaceFolders` reports a removal, but does **not** fire when the first folder is added, removed or changed: extensions are restarted instead. There is no event before a removal, so it can't be blocked.
 
 - Save the list of known folders. Compare it with the current one on the event and at every start.
-- When a folder is missing, hide its bookmarks and ask: **Export and delete**, or **Delete**. Export opens a save dialog, and deletes only after the file was written.
+- When a folder is missing, keep its bookmarks out of sight and ask: **Export and delete**, or **Delete**. Export opens a save dialog, and deletes only after the file was written.
 - Skip the question if the folder has no bookmarks.
 - A renamed or moved folder looks like one removed and one added. If both happen together, also offer **Move to the new folder**.
 
@@ -274,7 +348,7 @@ One versioned object, used for both workspace storage and exports:
     "column": 4,
     "label": "save",
     "lineText": "public saveState() {",
-    "state": "active",
+    "state": "placed",
     "placements": [
       { "blob": "4f1acfe...", "commit": "f92c9a8...", "path": "src/main.ts", "line": 41, "confirmed": true },
       { "blob": "823ee91...", "commit": "c1b2cca...", "path": "src/main.ts", "line": null, "confirmed": false }
@@ -285,11 +359,11 @@ One versioned object, used for both workspace storage and exports:
 ```
 
 - Lines and columns count from 0, as in the VS Code API. `line: null` in a placement means absent in that version.
-- `state` is `active` or `dormant`. A dormant bookmark keeps its last known line.
+- `state` is `placed` or `dormant`. A dormant bookmark keeps its last known line.
 - `placements` holds at most 20 entries, newest first.
 - `files` holds the last seen version of each bookmarked file. Check the size of `lineHashes` for very long files.
 - Real ids are random, so that imports don't collide. A group is recognised by name when importing.
-- **View settings** (active group, hidden groups) are stored separately and not exported.
+- **View settings** (active group, the two hide switches) are stored separately and not exported.
 - **Exports** leave out folder `uri` and `files`. They still contain file names, labels and single lines of source text, which matters when sharing one.
 - **Import** checks the format and version, rejects invalid files with a message and changes nothing until the last step. It then places each bookmark with the normal placement steps, and uses `lineText` if no placement is usable.
 - **A newer version than supported** is never overwritten: show a message instead.
@@ -304,12 +378,16 @@ One versioned object, used for both workspace storage and exports:
 
 Not yet seen by the owner.
 
-**Keep,** with the same command ids and shortcuts, so that users' own key bindings go on working: toggle bookmark, toggle labeled bookmark, navigate to bookmark (active group and any group), next and previous bookmark, expand selection to next and previous, delete bookmark, select / add / delete group, set group icon shape and color, move bookmarks, hide all, hide inactive groups, show tree view, refresh tree view, and the tree item actions.
+**Keep,** with the same command ids and shortcuts (apart from the [prefix](#prefix)), so that users' own key bindings go on working: toggle bookmark, toggle labeled bookmark, navigate to bookmark (active group and any group), next and previous bookmark, expand selection to next and previous, delete bookmark, select / add / delete group, set group icon shape and color, move bookmarks, hide all, hide inactive groups, show tree view, refresh tree view, and the tree item actions.
 
 **Change**
 - Next, previous and the pickers skip dormant bookmarks.
 - Toggling a labeled bookmark no longer treats one-character labels differently.
 - Commands that need internal arguments (`jumpToBookmark` and the tree item actions) are hidden from the Command Palette.
+
+**Add,** with shortcuts (see [Keyboard shortcuts](#keyboard-shortcuts))
+- Next and previous bookmark of the active group in the current file
+- Next and previous bookmark of all groups in the current file
 
 **Add,** without default shortcuts
 - Export bookmarks
@@ -351,7 +429,7 @@ The stored data can be edited by any program running as the user, and an import 
 - Before reading a file, resolve symbolic links and check again. A link inside the folder can point outside.
 - Network paths matter on Windows: opening `\\server\share` can send the user's login hash to that server.
 - Don't check whether rejected files exist, and don't say so in messages. The import preview must not reveal what is on the disk.
-- Exceptions: the file the user picks in the export or import dialog, the extension's own [extra copy](#adding-a-folder), and git reading its own repository data.
+- Exceptions: the file the user picks in the export or import dialog, the extension's own [carry-over copy](#adding-a-folder), and git reading its own repository data.
 
 **Calling git** (also see [Git CLI](#git-cli))
 - Blob and commit ids must match `^([0-9a-f]{40}|[0-9a-f]{64})$` before use. Confirmed: a value such as `--output=<file>` in that position makes `git diff` write to any file.

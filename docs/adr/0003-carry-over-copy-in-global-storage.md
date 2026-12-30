@@ -1,0 +1,13 @@
+# Keep a carry-over copy in global storage
+
+When a second folder is added to a single-folder window, VS Code restarts extensions in a new workspace with empty storage, gives no warning beforehand, and offers no way to read the earlier storage. So single-folder workspaces also save a copy of their bookmarks in the extension's global storage folder on every save, and the new workspace offers to take it over.
+
+## Considered Options
+
+- **Do nothing:** the user's bookmarks seem to vanish, as they do in 1.x.
+- **Hold back saving in the new workspace until the user answers:** rejected. Its storage is separate, so saving can't harm the earlier bookmarks, while bookmarks kept only in memory would be lost at the next restart.
+
+## Consequences
+
+- Line text is saved in a second place. Deleting bookmarks, turning off line text and deleting old data must update it too.
+- After taking over the copy, the two sets of bookmarks are independent.

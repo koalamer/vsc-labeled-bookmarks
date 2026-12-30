@@ -12,3 +12,4 @@ eslint.config.mjs
 **/*.ts
 resources/gutter_icons/*.svg
 docs/**
+GLOSSARY.md
