@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** the owner wants to plan the rewrite one main component at a time (2026-12-30). Detail each component in the order of the [component list](#components), starting with the bookmark list together with workspace folders, settling the [open decisions](#open-decisions) along the way. The test plan follows from the components. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
+**Next action:** the owner wants to plan the rewrite one main component at a time (2026-12-30). Detail each component in the order of the [component list](#components), continuing with the data format and storage (the bookmark list and workspace folders are final), settling the [open decisions](#open-decisions) along the way. The test plan follows from the components. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
 
 ## Where things stand
 
@@ -38,6 +38,7 @@ The reasons are in the ADRs. Later sections of this document hold the details.
 | [0006](adr/0006-keep-dormant-bookmarks.md) | Dormant bookmarks | [Placement history](#placement-history) |
 | [0007](adr/0007-no-file-access-outside-the-workspace.md) | No file access outside the workspace folders | [Security and privacy](#security-and-privacy) |
 | [0008](adr/0008-call-git-directly.md) | Call git directly | [Git CLI](#git-cli) |
+| [0009](adr/0009-outermost-folder-owns-the-bookmark.md) | The outermost open folder owns a bookmark | [Bookmark list and workspace folders](#bookmark-list-and-workspace-folders) |
 
 ### Other decisions
 - **Minimum VS Code version:** raise to 1.97. Checked in the published typings: `DocumentPasteEditProvider` is in 1.97.0 and not in 1.96.0.
@@ -108,6 +109,44 @@ Start-up code in `extension.ts` only creates these and connects them.
 - **The event replaces manual calls.** Today `Main` itself has to call saving, decorations, tree view and status bar after a change.
 - **Groups no longer own decorations,** as `src/group.ts` does today. Decorations are made in the user interface from the group's shape and colour.
 - **The tracker needs git, but not the other way round,** so the tracker can be tested without a repository.
+
+## Bookmark list and workspace folders
+
+Worked out with the owner on 2026-12-30. Final: the owner confirmed the summary.
+
+**Decided**
+- **Bookmarks sharing a line** are never dropped or merged silently, whether they meet through tracking, an import or anything else. The gutter shows a stacked icon for such a line, so the bookmark list must be able to tell which bookmarks share one. Removing with a toggle shortcut on such a line opens a popup to choose which to remove, usable by keyboard alone. Deleting from the tree view is unambiguous and needs no popup.
+- **Toggling looks only at the active group:** with none of its bookmarks on the line, add one; with one, remove it; with several, open the popup. Different groups may always share a line, as they can stand for different reasons and have different labels.
+- **Moving bookmarks** into a group that already has one on that line is allowed, and gives a stacked icon.
+- **Importing** skips a bookmark only if the same group already has one on the same line with the same label. Bookmarks that meet through tracking are never merged, because they can separate again.
+- **Removal popup:** a list with checkboxes showing the active group's bookmarks on the line, with nothing ticked at first.
+- **Stacked icon:** always two shapes, also for three or more bookmarks. The front one is the active group's if it has a bookmark there, and the back one is the next bookmark's. Only bookmarks with visible icons count.
+- **Next and previous** stop once per line, however many bookmarks it has. Lists show every bookmark.
+- **Nested folders:** see [ADR 0009](adr/0009-outermost-folder-owns-the-bookmark.md).
+- **Order:** folders as in the Explorer, then relative path, line and column.
+- **Missing folder added again** at the same location: its bookmarks return without a prompt. Folders are recognised by location, not name.
+- **File moved between open folders:** its bookmarks follow. Moved out of all of them: treated as deleted. What happens to a deleted file's bookmarks belongs to the change tracker.
+- **What can be bookmarked:** any text file inside an open folder, including remote and virtual folders. Notebook cells, unsaved new files and the old side of a diff are refused with a short message.
+- **Dormant bookmarks** don't count in the status bar, are deleted with their group, and can be deleted or relabeled from the tree view.
+- **No undo** for bookmark operations in 2.0.0. Ask before deleting a group that has bookmarks, with their number, dormant ones included. Deleting one bookmark stays immediate.
+- **Bookmarks of a missing folder** don't appear in the tree view, navigation, pickers or counts until the prompt is answered. Deleting their group deletes them too, so the confirmation gives their number separately.
+- **Folder names:** use VS Code's name. If two are equal, add the parent folder, as in `src (client)`. With a single folder, show none.
+- **Column:** set when the bookmark is added and never updated by edits, as in 1.1.x. *Possible later feature:* adjust it while typing.
+- **Unchanged from 1.1.x:** group names have at most 40 characters, and the label dialog accepts `label@@group`.
+- **Groups, as today:** names are unique and case-sensitive, there is always at least one group, empty groups are kept, and deleting the active group activates the first remaining one.
+
+**Structure** (accepted)
+- Only the bookmark list changes bookmarks and groups. Other components get read-only data and ask the list for changes.
+- One change event per user action, however many bookmarks it affects.
+- Bookmarks, groups and folders are referred to by id.
+- The list has no `vscode` import, so it can be tested without a window.
+- The workspace folders component alone knows real locations. It tells the list when folders appear, disappear, or need their paths rewritten.
+
+**Checked in real windows** (Linux, 1.97.0 and 1.151.1)
+- **Nested folders:** a file opened through the outer or the inner folder is the same document with the same URI, so nothing tells which tree was used. `getWorkspaceFolder` returns the inner folder.
+- **Notebook cells:** each cell has its own URI, but its id follows the order of the cells when the notebook is opened. After inserting a cell and reopening, the old ids pointed to other cells. The column doesn't help either, as it only counts within a line of the cell.
+- **Two decoration types on one line:** only one gutter icon is shown, but both labels. So in 1.1.x, bookmarks of two groups on one line look like one.
+- **Stacked icon:** a second shape with a slight offset and a gap between the two is readable, also with two colours.
 
 ## Navigation scopes
 
@@ -273,13 +312,14 @@ Changes with the same shift everywhere already work by luck, so tests need uneve
 **Today:** paths are absolute and nothing in `src/` looks at workspace folders, apart from shortened paths for display. Bookmarks do work in several folders at once, but break when a folder moves. The storage branch only used folders for exports, replacing them with `@FOLDER1`, `@FOLDER2`.
 
 **Proposal** (the owner has not objected)
-- A bookmark stores a folder reference and a path relative to it. For nested folders, use the innermost. Files outside every folder can't be bookmarked.
+- A bookmark stores a folder reference and a path relative to it. For nested folders, use the outermost ([ADR 0009](adr/0009-outermost-folder-owns-the-bookmark.md)). Files outside every folder can't be bookmarked.
 - Each folder gets a generated id, with its name and location stored beside it. Names alone aren't enough, as two folders can share one.
 - Groups span all folders. The tree view and pickers show the folder name when there is more than one folder.
 - **Worktrees:** `git rev-parse --git-common-dir` gave the same result in both worktrees, so they can be recognised as one repository. They also share blob ids and commits, so bookmarks imported from the other worktree can go through the normal placement steps.
 - **Export:** a list of folders (id, name), and bookmarks that refer to those ids. No absolute paths for files inside folders, so that exports can be shared.
 - **Export scope:** all folders or chosen ones.
 - **Import:** match folders by name, or directly if there is one on each side. Ask when it's unclear, and allow skipping a folder. Two exported folders may be mapped to the same one.
+- **Folder mapping on import** (wanted by the owner, 2026-12-30): must cover a folder to a subfolder and the reverse, one folder into a workspace with several, and several folders into a workspace with one. Details belong to the import/export component.
 
 ### What VS Code stores where
 Tried in VS Code 1.151.1 on Linux with a throwaway extension that counts in `workspaceState`, each case opened twice:
@@ -324,9 +364,9 @@ To check: saving an untitled workspace to a file may change the storage again.
 The VS Code typings say that `onDidChangeWorkspaceFolders` reports a removal, but does **not** fire when the first folder is added, removed or changed: extensions are restarted instead. There is no event before a removal, so it can't be blocked.
 
 - Save the list of known folders. Compare it with the current one on the event and at every start.
-- When a folder is missing, keep its bookmarks out of sight and ask: **Export and delete**, or **Delete**. Export opens a save dialog, and deletes only after the file was written.
+- When a folder is missing, keep its bookmarks out of sight and ask: **Move to another folder…**, **Export and delete**, or **Delete**. Export opens a save dialog, and deletes only after the file was written.
 - Skip the question if the folder has no bookmarks.
-- A renamed or moved folder looks like one removed and one added. If both happen together, also offer **Move to the new folder**.
+- A renamed or moved folder looks like one removed and one added. **Move to another folder…** covers this: it accepts any open folder or subfolder. Bookmarks whose file isn't found there become dormant, and existing bookmarks are handled as in an import.
 
 ## Storage format
 

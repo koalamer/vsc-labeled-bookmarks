@@ -36,6 +36,10 @@ _Avoid_: Store, database, collection
 The picture shown beside a bookmarked line, made of a group's shape and color.
 _Avoid_: Decoration, gutter image
 
+**Stacked icon**:
+The icon shown for a line that has more than one bookmark: two shapes, slightly offset.
+_Avoid_: Multi icon, duplicate icon
+
 **Shape**:
 The form of an icon: either a **vector shape** (bookmark, circle, heart, label, star) or a **Unicode marker**.
 _Avoid_: Icon type
@@ -51,7 +55,7 @@ What is open in one VS Code window: a single folder or several. It owns the book
 _Avoid_: Project, window
 
 **Folder**:
-One of the top-level folders open in a workspace.
+One of the top-level folders open in a workspace. A folder that lies inside another open folder doesn't count as one.
 _Avoid_: Root, project, directory
 
 **Missing folder**:
@@ -113,6 +117,10 @@ _Avoid_: Backup, dump
 **Import**:
 Adding the bookmarks of an export to the bookmark list.
 _Avoid_: Restore, load
+
+**Folder mapping**:
+The choice of which folder or subfolder of the workspace an export's folder corresponds to.
+_Avoid_: Folder remapping, path translation
 
 **Migration**:
 Taking over the bookmarks saved by version 1.x of the extension.
