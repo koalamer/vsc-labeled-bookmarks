@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** the owner confirmed the plan on 2026-12-30. Step 2 of the [plan](#plan) is done, on the branch `rewrite/2.0.0`. Continue with step 3.
+**Next action:** the owner confirmed the plan on 2026-12-30. Step 2 of the [plan](#plan) is done, on the branch `rewrite/2.0.0`. Continue with step 3, see [Notes for step 3](#notes-for-step-3).
 
 ## Where things stand
 
@@ -362,6 +362,19 @@ The development tools were upgraded before the rewrite (`f92c9a8`), and `npm aud
 - `@vscode/test-electron` 3: version 4 needs Node 24.5.
 - `@types/node` 12: catches Node APIs that the oldest supported VS Code may lack. This needs `skipLibCheck`. Revisit when the minimum VS Code version changes.
 - `overrides` in `package.json`: mocha 12 asks for vulnerable `glob` and `minimatch` versions. Remove once mocha updates.
+
+### Notes for step 3
+What the core already offers, and what is missing (2026-12-30):
+
+- `BookmarkList` is created from the loaded data (`ListData`). `getData()` returns everything to save, bookmarks of missing folders included. The active group isn't part of it: it is saved with the view settings, and set with `setActiveGroup` after loading.
+- `onDidChange` gives the cause of each change: save at once for `user`, within one second for `tracking`.
+- `setOpenFolders` takes the open folders in the order of the Explorer. Known folders not among them count as missing, and their bookmarks are out of sight. Only `deleteMissingFolder` forgets them.
+- **Missing:** rewriting paths when an outer folder is added or removed ([ADR 0009](adr/0009-outermost-folder-owns-the-bookmark.md)), and moving a missing folder's bookmarks to another folder.
+- `parseBookmarks` and `parseTracking` skip invalid entries and count them, and report files of a newer version. An import has to reject a file with any invalid entry, as decided. Reading and writing the export file itself isn't written yet (step 6).
+- `isSafeRelativePath` checks only the text of a path. Resolving symbolic links and checking that the result is inside the folder is still to be done where files are read.
+- With `storeLineText` off, `lineText` is undefined after loading. It should be filled in when the file is opened, as cut and paste needs it.
+
+**Working with the owner:** ask before each commit and before starting a step. The owner tries things out in a real window from step 4 on, when the new code replaces the old.
 
 ### Check in a real VS Code window first
 - ~~Do gutter icons work from `data:` URIs?~~ **Yes,** so no icon files are needed. Checked on 2026-12-30 with screenshots on Linux, in 1.97.0 and 1.151.1: base64 and percent-encoded URIs, in the gutter and the tree view, including transparency and emoji. One decoration type with a different label per range (`renderOptions`) works too.
