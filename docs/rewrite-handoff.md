@@ -5,6 +5,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 **Where to find what**
 - This document: state, decisions in detail, plan and technical findings.
 - [GLOSSARY.md](../GLOSSARY.md): the names to use in code, documents and the user interface.
+- [CONTRIBUTING.md](../CONTRIBUTING.md): setup, tests, packaging and publishing.
 - [docs/adr/](adr/): decisions that are hard to reverse, with their reasons. Add new ones there.
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
@@ -784,9 +785,7 @@ Decided with the owner on 2026-12-30.
 ### Publishing
 For the owner. Prepared by Claude on 2026-12-30.
 
-- **Version numbers:** the marketplace accepts only `major.minor.patch`, and a pre-release needs another number than the release ([VS Code documentation](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#prerelease-extensions)). VS Code updates everyone to the highest number they may have. So pre-releases are 1.99.x, below 2.0.0, and 1.99.0 is set in `package.json`.
-- **Pre-release:** `npx @vscode/vsce package --pre-release`. Without `--pre-release`, all users of 1.x would get it. The option has to be given when packaging, not only when publishing.
-- **Release:** set the version to 2.0.0 (`npm version 2.0.0 --no-git-tag-version`) and the date in the changelog, then `npx @vscode/vsce package`.
+- **How to package and publish,** and why pre-releases are 1.99.x: see [CONTRIBUTING.md](../CONTRIBUTING.md#publishing). The version rules are from the [VS Code documentation](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#prerelease-extensions). 1.99.0 is set in `package.json`.
 - **Pictures in the README** are loaded from the GitHub repository. The new ones have the names of the old ones, so that the old ones are shown until the repository is unarchived and pushed, instead of nothing.
 - **Try before publishing:** export and import with the system's file dialogs, saving an untitled workspace, remote windows, Windows and macOS if possible.
 - **Upgrading was tried** (2026-12-30, Linux, 1.151.1): with the packaged 1.99.0 installed over the published 1.1.11, two bookmarks, a label, two groups and the active group were taken over, and the migration message was shown.
@@ -857,10 +856,9 @@ Once letters on vector icons are gone, the `WithText` template and `gutter_icon_
 
 ## Working on it
 
-- Node 22 is installed through nvm and pinned in `.nvmrc`. If a shell can't find `node`, run `. ~/.nvm/nvm.sh` first. Node 22 support ends in April 2027.
-- `npm ci` installs the dependencies.
-- `npm run test:core`: fast tests of `src/core/`, `src/storage/` and `src/git/`, without VS Code. The git tests need git and make temporary repositories. 132 passing. If a random edit test fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` runs it for longer.
-- `npm run icon-font`: makes `resources/icons.ttf` from the shapes in `src/core/icons.ts`. Needed only after changing a shape.
-- `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 29 passing, in about 40 seconds. `TEST_FILE=file_checks` runs only the test files with this in their name; only `extension` and `edit_events` need the focus, so the others can run at the same time. Leave the window in front, as undo, cut and paste need the keyboard focus. `VSCODE_VERSION=1.97.0` chooses a version, but see [Notes for step 7](#notes-for-step-7) about 1.97. Run `extension` and `edit_events` alone, as a window that opens meanwhile can take the focus.
-- `npm run lint`: clean.
+Setup, tests and packaging are described in [CONTRIBUTING.md](../CONTRIBUTING.md). In addition:
+
+- Node 22 is installed through nvm. If a shell can't find `node`, run `. ~/.nvm/nvm.sh` first. Node 22 support ends in April 2027.
+- `npm run test:core`: 132 passing. `npm test`: 29 passing, in about 40 seconds, also in 1.97.0. `npm run lint`: clean.
+- Only the window tests `extension` and `edit_events` need the focus. The others can run at the same time as each other, but run those two alone, as a window that opens meanwhile can take the focus.
 - Not tested: Windows.

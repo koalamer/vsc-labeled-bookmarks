@@ -5,7 +5,7 @@ src/**
 .gitignore
 .nvmrc
 .yarnrc
-vsc-extension-quickstart.md
+CONTRIBUTING.md
 **/tsconfig.json
 eslint.config.mjs
 **/*.map
