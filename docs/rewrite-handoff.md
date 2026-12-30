@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** the owner wants to plan the rewrite one main component at a time (2026-12-30). Detail each component in the order of the [component list](#components), continuing with the change tracker and git access (the bookmark list, workspace folders, data format and storage are done), settling the [open decisions](#open-decisions) along the way. The test plan follows from the components. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
+**Next action:** continue the [planning interview](#planning-interview) at Q35. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
 
 ## Where things stand
 
@@ -65,9 +65,45 @@ The recommendations are Claude's, not the owner's.
 
 1. **[Commands and settings](#commands-and-settings-proposal):** is the proposal right?
 2. **Groups linked to branches** (step 6 of the plan, git level 3): still wanted? It was Claude's idea and the owner was never asked directly. *Recommended: leave it out of 2.0.0,* and treat it as a later feature.
-3. **Uncertain bookmarks:** how they are shown, and when they become certain again.
+3. **Q35 to Q40** of the [planning interview](#planning-interview), about the change tracker.
 
-Still to be detailed: each component, test plan.
+Still to be detailed: the components not marked as done in the [planning interview](#planning-interview), and the test plan.
+
+## Planning interview
+
+The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Paused on 2026-12-30 with Q35 to Q40 asked and unanswered.
+
+**How it works**
+- Questions come in rounds and are numbered through the whole interview. Each has a recommended answer that a "yes" accepts.
+- Look facts up in the code, or test them in a real window, before asking.
+- After each round, record the answers here, in the [glossary](../GLOSSARY.md) and in [ADRs](adr/). When a component is done, summarise it and get the owner's confirmation.
+- Commit only when the owner agrees. So far this was after each component, on `release/1.1.12`.
+- The owner doesn't want bookmarks or their data to be lost silently, prefers simple solutions, and accepts best effort for files outside git.
+
+**Progress**
+
+| Component | State |
+|---|---|
+| Bookmark list, workspace folders | Done |
+| Data format, storage | Done |
+| Change tracker, git access | In progress. Following outside changes is settled ([ADR 0004](adr/0004-translate-every-change-into-line-edits.md)), Q35 to Q40 are open. |
+| Navigation | Scopes and shortcuts decided, the rest not discussed |
+| Import/export | Not discussed, apart from folder mapping and skipping identical bookmarks |
+| Icons | Technique tested, not discussed otherwise |
+| User interface | Not discussed, includes the [commands and settings](#commands-and-settings-proposal) proposal |
+
+### Open questions
+The recommendations are Claude's.
+
+- **Q35, showing uncertain bookmarks.** How does the user notice them, and do they work normally? *Recommended:* they work like any other bookmark, including next and previous. The tree view adds the word "uncertain", and the icon gets a small question mark.
+- **Q36, becoming certain again.** *Recommended:* when the user confirms the position from the tree view, when tracking later finds the line exactly, or when the bookmark is removed and added again. Jumping to it isn't enough.
+- **Q37, repeated line text.** Several lines match the saved text, such as `}`, and the nearest is taken. *Recommended:* mark as uncertain. Only a single match counts as certain.
+- **Q38, copy and paste.** Cutting and pasting a line moves its bookmark. Should pasting a *copied* line create another bookmark? *Recommended:* no. Of a cut line pasted twice, only the first paste gets the bookmark. This would change the [edit tracking design](#edit-tracking-design): the clipboard hook would not be needed, and it is the only recorded reason for requiring VS Code 1.97, so the minimum version could be reconsidered.
+- **Q39, joining two lines by hand** when both have a bookmark. 1.1.x deletes the second one. *Recommended:* keep both, with a stacked icon. Delete a bookmark only when the whole text of its line is deleted.
+- **Q40, deleting a file in VS Code.** 1.1.x deletes its bookmarks at once, but VS Code can undo the deletion. *Recommended:* make them dormant, so that they return with the file. The same for a file moved out of all open folders, which would refine the earlier decision to treat it as deleted.
+
+### Testing facts in a real window
+The checks so far used a throwaway extension outside the repository, started with `--extensionDevelopmentPath`, a temporary `--user-data-dir` and `--extensions-dir`, and `--disable-workspace-trust`. Clear the `VSCODE_*` and `ELECTRON_RUN_AS_NODE` environment variables first. Results were read from a file the extension wrote. Screenshots and key presses went through `--remote-debugging-port`. VS Code 1.151.1 is in `.vscode-test/`. Other versions can be downloaded with `downloadAndUnzipVSCode` from `@vscode/test-electron`. A window opens for a few seconds.
 
 ## Current design
 
