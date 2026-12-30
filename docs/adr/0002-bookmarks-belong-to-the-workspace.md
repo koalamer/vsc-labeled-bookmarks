@@ -5,5 +5,5 @@ Bookmarks are saved only in the storage VS Code gives the extension for each wor
 ## Consequences
 
 - Two git worktrees have separate bookmarks.
-- When a folder leaves the workspace, its bookmarks are deleted, after offering to export them.
-- Adding a second folder makes VS Code switch to empty storage, which needs [ADR 0003](0003-carry-over-copy-in-global-storage.md).
+- When a folder leaves the workspace, the user is asked what to do with its bookmarks: move them to another folder, export and delete them, or delete them.
+- Adding a second folder, or saving an untitled workspace to a file, makes VS Code switch to empty storage, which needs [ADR 0003](0003-carry-over-copy-in-global-storage.md).

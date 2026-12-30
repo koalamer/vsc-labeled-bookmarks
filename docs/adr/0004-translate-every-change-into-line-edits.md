@@ -8,7 +8,7 @@ After an outside change, a bookmark is placed by the first step that applies:
 
 1. The file is open, and the bookmark is outside the block of lines that VS Code reports as replaced: shift it.
 2. Compare versions with git. For a bookmark on an uncommitted line, use its saved distance from the last committed line above it.
-3. Search for the saved line text, only inside the replaced or added block if that is known, and take the match nearest to the expected line.
+3. Search for the saved line text, only inside the replaced or added block if that is known, and take the match nearest to the expected line. If there are several matches, mark the bookmark as uncertain.
 4. Keep the bookmark at the expected line and mark it as uncertain.
 
 ## Considered Options
