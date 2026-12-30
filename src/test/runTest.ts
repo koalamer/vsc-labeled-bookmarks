@@ -17,11 +17,22 @@ async function main() {
 		// A separate profile makes it possible to run the tests while VSCode is in use
 		const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lbm-'));
 
+		// A workspace with a folder inside another one. The names have characters that are escaped in locations.
+		const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lbm-workspace-'));
+		fs.mkdirSync(path.join(workspaceDir, 'outer é', 'inner'), { recursive: true });
+		fs.mkdirSync(path.join(workspaceDir, 'other'));
+		fs.writeFileSync(path.join(workspaceDir, 'outer é', 'inner', 'a #1%.txt'), 'one\ntwo\n');
+		const workspaceFile = path.join(workspaceDir, 'test.code-workspace');
+		fs.writeFileSync(workspaceFile, JSON.stringify({
+			folders: [{ path: 'outer é/inner' }, { path: 'other' }, { path: 'outer é' }]
+		}));
+
 		// Download VS Code, unzip it and run the integration test
 		await runTests({
 			extensionDevelopmentPath,
 			extensionTestsPath,
-			launchArgs: ['--user-data-dir', userDataDir, '--disable-extensions', '--skip-welcome', '--disable-workspace-trust']
+			version: process.env.VSCODE_VERSION, // the latest one if not set
+			launchArgs: [workspaceFile, '--user-data-dir', userDataDir, '--disable-extensions', '--skip-welcome', '--disable-workspace-trust']
 		});
 	} catch (err) {
 		console.error('Failed to run tests');

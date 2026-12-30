@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** the owner confirmed the plan on 2026-12-30. Step 2 of the [plan](#plan) is done, on the branch `rewrite/2.0.0`. Continue with step 3, see [Notes for step 3](#notes-for-step-3).
+**Next action:** the owner confirmed the plan on 2026-12-30. Steps 2 and 3 of the [plan](#plan) are done, on the branch `rewrite/2.0.0`. Continue with step 4, see [Notes for step 4](#notes-for-step-4).
 
 ## Where things stand
 
@@ -184,7 +184,7 @@ Worked out with the owner on 2026-12-30. All questions are answered.
 - **Two files:** bookmarks and groups in one, tracking data in the other. An export is still a single file.
 - **Compact placements:** list each file's versions (blob and commit) once, and let placements refer to them. Estimated for 200 bookmarks, five per file: about 170 KB instead of 762 KB.
 - **When to save:** the user's own actions at once. Changes from typing and tracking are grouped and saved within one second. Anything pending is written in `deactivate()`.
-- **Damaged data:** keep the previous good version and load it if the file can't be read, with a message. Set the damaged file aside. Skip single invalid entries and say how many. (An invalid import is still rejected as a whole.)
+- **Damaged data:** keep a spare copy and load it if the file can't be read, with a message. The spare is written right after the file itself is safely on the disk, so it is equally new (Claude, 2026-12-30): an older version would keep the text of deleted bookmarks. Set the damaged file aside. Skip single invalid entries and say how many. (An invalid import is still rejected as a whole.)
 - **Data from a newer version:** never overwrite it. Show a message asking to update, and make bookmarks unavailable until then.
 - **After migration:** one message per workspace that had bookmarks, with the number taken over, the number left out, and the new shortcut prefix. Bookmarks whose file no longer exists become dormant.
 - **No line hashes** (owner, 2026-12-30): git supplies the old text, and without git a best-effort search for the line text is enough. See [ADR 0004](adr/0004-translate-every-change-into-line-edits.md).
@@ -341,7 +341,7 @@ Work on the branch `rewrite/2.0.0`, made from `release/1.1.12`, which has the te
 
 1. **Safety net and tools.** Done.
 2. **Core without `vscode`:** bookmark list, data format, navigation order, icons, and the change tracker for typing, undo, and cut and paste. With the random edit test. **Done,** in `src/core/`. The old extension doesn't use it yet.
-3. **Folders and storage:** workspace folders, saving and loading, migration from 1.x, carry-over copy. Load data first, then create objects and register commands, so that no dummy classes are needed.
+3. **Folders and storage:** workspace folders, saving and loading, migration from 1.x, carry-over copy. Load data first, then create objects and register commands, so that no dummy classes are needed. **Done,** in `src/storage/`, `src/workspace_folders.ts` and `src/open_workspace.ts`. The old extension doesn't use it yet.
 4. **User interface:** decorations, tree view, status bar, commands, popups, settings, shortcuts. One decoration type per icon, with labels set per range through `renderOptions`. Replaces the old code, which is then removed. From here on the extension can be used daily.
 5. **Outside changes:** git access, placement history, text search as the fallback, uncertain and dormant bookmarks.
 6. **Import and export.**
@@ -363,16 +363,37 @@ The development tools were upgraded before the rewrite (`f92c9a8`), and `npm aud
 - `@types/node` 12: catches Node APIs that the oldest supported VS Code may lack. This needs `skipLibCheck`. Revisit when the minimum VS Code version changes.
 - `overrides` in `package.json`: mocha 12 asks for vulnerable `glob` and `minimatch` versions. Remove once mocha updates.
 
-### Notes for step 3
-What the core already offers, and what is missing (2026-12-30):
+### Notes for step 4
+What steps 2 and 3 offer, and what is missing (2026-12-30):
 
-- `BookmarkList` is created from the loaded data (`ListData`). `getData()` returns everything to save, bookmarks of missing folders included. The active group isn't part of it: it is saved with the view settings, and set with `setActiveGroup` after loading.
-- `onDidChange` gives the cause of each change: save at once for `user`, within one second for `tracking`.
-- `setOpenFolders` takes the open folders in the order of the Explorer. Known folders not among them count as missing, and their bookmarks are out of sight. Only `deleteMissingFolder` forgets them.
-- **Missing:** rewriting paths when an outer folder is added or removed ([ADR 0009](adr/0009-outermost-folder-owns-the-bookmark.md)), and moving a missing folder's bookmarks to another folder.
-- `parseBookmarks` and `parseTracking` skip invalid entries and count them, and report files of a newer version. An import has to reject a file with any invalid entry, as decided. Reading and writing the export file itself isn't written yet (step 6).
-- `isSafeRelativePath` checks only the text of a path. Resolving symbolic links and checking that the result is inside the folder is still to be done where files are read.
-- With `storeLineText` off, `lineText` is undefined after loading. It should be filled in when the file is opened, as cut and paste needs it.
+**Starting**
+- `openWorkspace` (`src/open_workspace.ts`) loads everything and returns the list, the folders and the storage, together with what the user should be told or asked: `damaged`, `skipped`, `migration` (show it only if there were bookmarks) and `carryOver`. With `newer` or `failed`, nothing may be saved, so bookmarks are unavailable.
+- `deactivate()` has to **return** `storage.close()`, so that VS Code waits for the last save.
+- `onError` is called for every failed save. Don't show a message each time. Saving is tried again with the next change.
+- `list.missingFolders` are the folders to ask about, at start and after a change of folders.
+
+**Bookmark list**
+- `onDidChange` gives the cause of each change: `user` is saved at once, `tracking` within one second. The active group is saved with the view settings, by the storage. The two hide switches are saved with `storage.saveView`.
+- `updateFolders` recognises folders by location, moves bookmarks between outer and inner folders, and forgets missing folders without bookmarks. `WorkspaceFolders` calls it when the folders change.
+
+**Folders and prompts**
+- `WorkspaceFolders.locate` and `getUri` are the only way between locations and folder plus path. Never use `getWorkspaceFolder`.
+- Missing folder prompt: `WorkspaceFolders.moveMissingFolder` for "Move to another folder…", `BookmarkList.deleteMissingFolder` for "Delete". "Export and delete" needs step 6.
+- Carry-over prompt: `takeCarryOver` for "Copy bookmarks", `storage.carryOverAnswered` for "Start empty". Closing it needs no call. Several copies can be offered.
+- "Import bookmarks from the old version" can use `readOldData` with `BookmarkList.merge` and `updateFolders`. Deleting the old data isn't written yet.
+- Not written yet: telling two folders with the same name apart, as in `src (client)`.
+
+**Carry-over copy**
+- It has no placement history (Claude, 2026-12-30), as that needs the combined file format of step 6. Bookmarks, dormant ones included, are complete.
+- Not tried in a real window yet: adding a second folder, and saving an untitled workspace. Possible as soon as the new code is connected.
+
+**Line text and files**
+- With `storeLineText` off, `lineText` is undefined after loading. It should be filled in when the file is opened, as cut and paste needs it. `storage.setStoreLineText(false)` removes the saved text of this workspace. Other workspaces lose theirs with their next save.
+- Migrated line numbers haven't been checked against the file yet. A tracked file without `contentId` was never checked, which can be the sign to compare the line text when it is opened (step 5).
+- `isSafeRelativePath` checks only the text of a path. Resolving symbolic links and checking that the result is inside the folder is still to be done where files are read. `findMissingFiles` only asks whether files exist.
+- `parseBookmarks` and `parseTracking` skip invalid entries and count them. An import has to reject a file with any invalid entry (step 6).
+
+**Tests in 1.97:** Mocha 12 doesn't load there, as the Node in it can't `require()` ES modules. The window tests passed in 1.97.0 with Mocha 11 installed temporarily outside the repository. Decide by step 7 how to run them there regularly, for example by going back to Mocha 11.
 
 **Working with the owner:** ask before each commit and before starting a step. The owner tries things out in a real window from step 4 on, when the new code replaces the old.
 
@@ -800,8 +821,8 @@ Once letters on vector icons are gone, the `WithText` template and `gutter_icon_
 
 - Node 22 is installed through nvm and pinned in `.nvmrc`. If a shell can't find `node`, run `. ~/.nvm/nvm.sh` first. Node 22 support ends in April 2027.
 - `npm ci` installs the dependencies.
-- `npm run test:core`: fast tests of `src/core/`, without VS Code (`src/test/core/`). 51 passing. If a random edit test fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` runs it for longer.
+- `npm run test:core`: fast tests of `src/core/` and `src/storage/`, without VS Code. 81 passing. If a random edit test fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` runs it for longer.
 - `npm run test:unit`: fast tests of the old code with a mocked API (`src/test/unit/`). 18 passing.
-- `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 2 passing.
+- `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 6 passing. `VSCODE_VERSION=1.97.0` chooses a version, but see [Notes for step 4](#notes-for-step-4) about 1.97.
 - `npm run lint`: clean.
 - Not tested: Windows.

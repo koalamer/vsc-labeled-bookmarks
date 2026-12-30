@@ -1,7 +1,8 @@
 import { randomBytes } from 'crypto';
+import { isSameLocation, OpenFolder, outermostFolders, relativePath } from './locations';
 import {
-    Bookmark, cleanText, FileRef, fileKey, Folder, Group, GroupIcon, isSafeRelativePath, maxGroupNameLength,
-    maxLabelLength, maxUnicodeMarkerLength, normalizeColor, TrackedFile
+    Bookmark, cleanText, FileRef, fileKey, FileVersion, Folder, Group, GroupIcon, isSafeRelativePath,
+    maxGroupNameLength, maxLabelLength, maxUnicodeMarkerLength, normalizeColor, rebasePath, TrackedFile
 } from './model';
 
 export interface ListData {
@@ -31,6 +32,11 @@ export interface GroupCounts {
     readonly placed: number;
     readonly dormant: number;
     readonly inMissingFolders: number;
+}
+
+export interface MergeResult {
+    readonly added: number;
+    readonly alreadyPresent: number;
 }
 
 export type GroupNameProblem = 'empty' | 'too long' | 'taken' | 'invalid';
@@ -76,7 +82,9 @@ export class BookmarkList {
         this.openFolders = data.folders.map(folder => folder.id);
         data.groups.forEach(group => this.groupMap.set(group.id, group));
         data.bookmarks.forEach(bookmark => this.bookmarkMap.set(bookmark.id, bookmark));
-        (data.trackedFiles ?? []).forEach(file => this.trackedFileMap.set(fileKey(file), file));
+        (data.trackedFiles ?? [])
+            .filter(file => this.folderMap.has(file.folder))
+            .forEach(file => this.trackedFileMap.set(fileKey(file), file));
 
         if (this.groupMap.size === 0) {
             let group = { id: newId(), name: firstGroup.name, ...cleanIcon(firstGroup) };
@@ -363,20 +371,124 @@ export class BookmarkList {
         });
     }
 
+    // Takes over the folders VS Code has open. Folders are recognised by their location. When an outer folder
+    // was opened or closed, the bookmarks inside the inner one move to the folder that owns them now.
+    // Missing folders without bookmarks are forgotten.
+    public updateFolders(open: ReadonlyArray<OpenFolder>, ignoreCase: boolean) {
+        this.change('tracking', () => {
+            let known = [...this.folderMap.values()];
+            let folders = outermostFolders(open, ignoreCase).map(({ name, uri }) => ({
+                id: known.find(folder => isSameLocation(folder.uri, uri, ignoreCase))?.id ?? newId(), name, uri
+            }));
+            this.setOpenFolders(folders);
+
+            for (let missing of this.missingFolders) {
+                for (let folder of folders) {
+                    let pathInFolder = relativePath(folder.uri, missing.uri, ignoreCase);
+                    let pathInMissing = relativePath(missing.uri, folder.uri, ignoreCase);
+                    if (pathInFolder !== undefined) {
+                        this.movePath({ folder: missing.id, path: '' }, { folder: folder.id, path: pathInFolder });
+                    } else if (pathInMissing !== undefined) {
+                        this.movePath({ folder: missing.id, path: pathInMissing }, { folder: folder.id, path: '' });
+                    }
+                }
+                this.forgetEmptyFolder(missing.id);
+            }
+        });
+    }
+
+    // Moves the bookmarks of a missing folder to an open folder, or to a subfolder of one if the path isn't empty.
+    // As in an import, a bookmark is left out if its group already has one there with the same label.
+    // Returns how many were left out. Whether the files exist in the new place is for the caller to check.
+    public moveMissingFolder(id: string, to: FileRef): number {
+        this.requireMissingFolder(id);
+        if (!this.openFolders.includes(to.folder)) {
+            throw new Error('The folder is not open');
+        }
+        if (to.path !== '') {
+            requirePath(to.path);
+        }
+        return this.change('user', () => {
+            let present = this.bookmarkKeys(bookmark => bookmark.folder !== id);
+            let repeated = [...this.bookmarkMap.values()].filter(bookmark => {
+                let path = bookmark.folder === id ? rebasePath(bookmark.path, '', to.path) : undefined;
+                return path !== undefined && present.has(bookmarkKey({ ...bookmark, folder: to.folder, path }));
+            });
+            this.deleteBookmarks(repeated.map(bookmark => bookmark.id));
+            this.movePath({ folder: id, path: '' }, to);
+            this.forgetEmptyFolder(id);
+            return repeated.length;
+        });
+    }
+
+    // Adds the contents of another list, which has to be checked already. Groups are matched by name and folders
+    // by location. Folders that are not known yet count as missing until the next updateFolders.
+    public merge(data: ListData, ignoreCase: boolean): MergeResult {
+        return this.change('user', () => {
+            let folders = new Map<string, string>();
+            let groups = new Map<string, string>();
+            let bookmarks = new Map<string, string>();
+            let present = this.bookmarkKeys(() => true);
+            let alreadyPresent = 0;
+
+            for (let folder of data.folders) {
+                let known = [...this.folderMap.values()].find(({ uri }) => isSameLocation(uri, folder.uri, ignoreCase));
+                let id = known?.id ?? freeId(folder.id, this.folderMap);
+                folders.set(folder.id, id);
+                if (known === undefined) {
+                    this.record(pending => {
+                        this.folderMap.set(id, { ...folder, id });
+                        pending.folders = true;
+                    });
+                }
+            }
+            for (let group of data.groups) {
+                let known = this.findGroup(group.name);
+                let id = known?.id ?? freeId(group.id, this.groupMap);
+                groups.set(group.id, id);
+                if (known === undefined) {
+                    this.record(pending => {
+                        this.groupMap.set(id, { ...group, id });
+                        pending.groups = true;
+                    });
+                }
+            }
+            for (let bookmark of data.bookmarks) {
+                let added: Bookmark = {
+                    ...bookmark,
+                    id: freeId(bookmark.id, this.bookmarkMap),
+                    folder: folders.get(bookmark.folder) ?? '',
+                    group: groups.get(bookmark.group) ?? '',
+                };
+                if (present.has(bookmarkKey(added))) {
+                    alreadyPresent++;
+                    continue;
+                }
+                bookmarks.set(bookmark.id, added.id);
+                this.restoreBookmark(added);
+            }
+            for (let file of data.trackedFiles ?? []) {
+                let folder = folders.get(file.folder);
+                let placements = file.placements.flatMap(placement => {
+                    let id = bookmarks.get(placement.bookmark);
+                    return id === undefined ? [] : [{ ...placement, bookmark: id }];
+                });
+                if (folder !== undefined && placements.length > 0) {
+                    this.addTrackedFile({ ...file, folder, placements });
+                }
+            }
+            return { added: bookmarks.size, alreadyPresent };
+        });
+    }
+
     // Forgets a missing folder, together with its bookmarks.
     public deleteMissingFolder(id: string) {
-        this.requireFolder(id);
-        if (this.openFolders.includes(id)) {
-            throw new Error('The folder is open');
-        }
+        this.requireMissingFolder(id);
         this.change('user', () => {
             this.deleteBookmarks(
                 [...this.bookmarkMap.values()].filter(bookmark => bookmark.folder === id).map(bookmark => bookmark.id)
             );
-            this.record(pending => {
-                this.folderMap.delete(id);
-                pending.folders = true;
-            });
+            this.forgetEmptyFolder(id);
         });
     }
 
@@ -426,6 +538,81 @@ export class BookmarkList {
         });
     }
 
+    // Bookmarks whose new path would not be a valid one stay where they are.
+    private movePath(from: FileRef, to: FileRef) {
+        let newPath = (path: string): string | undefined => {
+            let result = rebasePath(path, from.path, to.path);
+            return result !== undefined && isSafeRelativePath(result) ? result : undefined;
+        };
+        for (let bookmark of [...this.bookmarkMap.values()]) {
+            let path = bookmark.folder === from.folder ? newPath(bookmark.path) : undefined;
+            if (path !== undefined) {
+                this.setPosition(bookmark.id, { folder: to.folder, path });
+            }
+        }
+        for (let file of this.trackedFiles) {
+            let path = file.folder === from.folder ? newPath(file.path) : undefined;
+            if (path === undefined) {
+                continue;
+            }
+            // versions from the time when the file was outside the new folder can't be described any more
+            let versions = file.versions.flatMap(version => {
+                let versionPath = newPath(version.path);
+                return versionPath === undefined ? [] : [{ ...version, path: versionPath }];
+            });
+            let ids = new Set(versions.map(version => version.id));
+            this.deleteTrackedFile(file);
+            this.addTrackedFile({
+                ...file, folder: to.folder, path, versions,
+                placements: file.placements.filter(placement => ids.has(placement.version)),
+            });
+        }
+    }
+
+    // Adds to what is known about the file already, if there is anything.
+    private addTrackedFile(file: TrackedFile) {
+        let known = this.getTrackedFile(file);
+        if (known === undefined) {
+            this.setTrackedFile(file);
+            return;
+        }
+        let versions = [...known.versions];
+        let ids = new Map<number, number>();
+        for (let version of file.versions) {
+            let same = versions.find(({ blob, commit, path }) =>
+                blob === version.blob && commit === version.commit && path === version.path
+            );
+            if (same === undefined && version.commit === undefined && versions.some(({ commit }) => commit === undefined)) {
+                continue; // only one uncommitted version is kept
+            }
+            let added: FileVersion = same ?? { ...version, id: Math.max(0, ...versions.map(({ id }) => id)) + 1 };
+            if (same === undefined) {
+                versions.push(added);
+            }
+            ids.set(version.id, added.id);
+        }
+        let placements = file.placements.flatMap(placement => {
+            let version = ids.get(placement.version);
+            return version === undefined ? [] : [{ ...placement, version }];
+        });
+        this.setTrackedFile({ ...known, versions, placements: [...known.placements, ...placements] });
+    }
+
+    private forgetEmptyFolder(id: string) {
+        if ([...this.bookmarkMap.values()].some(bookmark => bookmark.folder === id)) {
+            return;
+        }
+        this.trackedFiles.filter(file => file.folder === id).forEach(file => this.deleteTrackedFile(file));
+        this.record(pending => {
+            this.folderMap.delete(id);
+            pending.folders = true;
+        });
+    }
+
+    private bookmarkKeys(condition: (bookmark: Bookmark) => boolean): Set<string> {
+        return new Set([...this.bookmarkMap.values()].filter(condition).map(bookmarkKey));
+    }
+
     private record(action: (pending: PendingChange) => void) {
         this.change('user', () => {
             this.sorted = undefined;
@@ -465,6 +652,13 @@ export class BookmarkList {
         }
     }
 
+    private requireMissingFolder(id: string) {
+        this.requireFolder(id);
+        if (this.openFolders.includes(id)) {
+            throw new Error('The folder is open');
+        }
+    }
+
     private requireGroupName(name: string, except?: string) {
         let problem = this.checkGroupName(name, except);
         if (problem !== undefined) {
@@ -483,7 +677,16 @@ function requirePath(path: string) {
     }
 }
 
-function cleanIcon(icon: GroupIcon): GroupIcon {
+// The same for bookmarks that would be repetitions of each other. A dormant one doesn't repeat a placed one.
+function bookmarkKey({ folder, path, line, group, label, state }: Bookmark): string {
+    return JSON.stringify([folder, path, line, group, label ?? '', state]);
+}
+
+function freeId(id: string, used: ReadonlyMap<string, unknown>): string {
+    return used.has(id) ? newId() : id;
+}
+
+export function cleanIcon(icon: GroupIcon): GroupIcon {
     let marker = '';
     if (icon.shape === 'unicode') {
         for (let character of cleanText(icon.unicodeMarker).trim()) {
@@ -500,7 +703,7 @@ function cleanIcon(icon: GroupIcon): GroupIcon {
     };
 }
 
-function cleanLabel(label: string | undefined): string | undefined {
+export function cleanLabel(label: string | undefined): string | undefined {
     let clean = cleanText(label ?? '').replace(/\s+/g, ' ').trim().substring(0, maxLabelLength);
     return clean === '' ? undefined : clean;
 }

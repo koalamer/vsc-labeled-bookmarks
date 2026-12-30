@@ -94,6 +94,16 @@ export function isSafeRelativePath(path: string): boolean {
         && path.split('/').every(part => part !== '' && part !== '.' && part !== '..');
 }
 
+// Moves a path along when a folder gets a new path. Both are relative, and empty for the top.
+// Undefined if the path is not inside the folder.
+export function rebasePath(path: string, from: string, to: string): string | undefined {
+    if (from !== '' && path !== from && !path.startsWith(from + '/')) {
+        return undefined;
+    }
+    let rest = from === '' ? path : path.substring(from.length + 1);
+    return to === '' || rest === '' ? to + rest : to + '/' + rest;
+}
+
 export function isSameFile(a: FileRef, b: FileRef): boolean {
     return a.folder === b.folder && a.path === b.path;
 }

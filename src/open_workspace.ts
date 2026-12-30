@@ -1,0 +1,171 @@
+import * as vscode from 'vscode';
+import { BookmarkList, ListData } from './core/bookmark_list';
+import { GroupIcon } from './core/model';
+import { convertOldData } from './core/old_data';
+import { CarryOver, CarryOverOffer } from './storage/carry_over';
+import { KeyValueStore, Storage } from './storage/storage';
+import { findMissingFiles, getOpenFolders, ignoreCase, locatePath, WorkspaceFolders } from './workspace_folders';
+
+const oldKeys = {
+    bookmarks: 'vscLabeledBookmarks.bookmarks',
+    groups: 'vscLabeledBookmarks.groups',
+    activeGroup: 'vscLabeledBookmarks.activeGroup',
+    hideAll: 'vscLabeledBookmarks.hideAll',
+    hideInactiveGroups: 'vscLabeledBookmarks.hideInactiveGroups',
+};
+
+export interface OpenOptions {
+    readonly defaultGroup: { name: string } & GroupIcon;
+    readonly storeLineText: boolean;
+    readonly onError: (error: unknown) => void;
+}
+
+export interface MigrationResult {
+    readonly migrated: number;
+    readonly leftOut: number;
+}
+
+// What the user should be told after opening a workspace, or asked.
+export interface OpenedWorkspace {
+    readonly result: 'ok';
+    readonly list: BookmarkList;
+    readonly folders: WorkspaceFolders;
+    readonly storage: Storage;
+    readonly damaged: 'no' | 'copy used' | 'lost';
+    readonly skipped: number;
+    readonly migration: MigrationResult | undefined;
+    readonly carryOver: ReadonlyArray<CarryOverOffer>;
+}
+
+export type OpenResult =
+    | OpenedWorkspace
+    // In both cases nothing may be saved, so there are no bookmarks to work with.
+    | { readonly result: 'newer' }
+    | { readonly result: 'failed', readonly error: unknown };
+
+type Context = Pick<vscode.ExtensionContext, 'storageUri' | 'globalStorageUri'> & { workspaceState: KeyValueStore };
+
+// Loads everything first and creates the objects that depend on it afterwards.
+export async function openWorkspace(context: Context, options: OpenOptions): Promise<OpenResult> {
+    let open = getOpenFolders();
+    let { workspaceFile } = vscode.workspace;
+    let storage = new Storage({
+        directory: context.storageUri?.fsPath,
+        state: context.workspaceState,
+        carryOver: new CarryOver(vscode.Uri.joinPath(context.globalStorageUri, 'carry-over').fsPath, {
+            folders: open,
+            workspaceFile: workspaceFile?.toString(),
+            isUntitled: workspaceFile?.scheme === 'untitled',
+            ignoreCase,
+        }),
+        isRemote: vscode.env.remoteName !== undefined,
+        storeLineText: options.storeLineText,
+        onError: options.onError,
+    });
+
+    try {
+        let loaded = await storage.load();
+        if (loaded.result === 'newer') {
+            return loaded;
+        }
+
+        let old = loaded.result === 'missing'
+            ? await readOldData(context.workspaceState, options.defaultGroup)
+            : undefined;
+        let data = loaded.result === 'ok' ? loaded.data : old?.data;
+        let list = new BookmarkList(data ?? { folders: [], groups: [], bookmarks: [] }, options.defaultGroup);
+
+        let isChanged = old !== undefined;
+        let subscription = list.onDidChange(() => { isChanged = true; });
+        list.updateFolders(open, ignoreCase);
+        subscription.dispose();
+
+        if (old !== undefined) {
+            storage.saveView(old.view);
+        }
+        let { activeGroup } = storage.loadView();
+        if (activeGroup !== undefined && list.getGroup(activeGroup) !== undefined) {
+            list.setActiveGroup(activeGroup);
+        }
+
+        storage.attach(list);
+        // a workspace without bookmarks needs no file yet
+        if (isChanged && data !== undefined) {
+            await storage.saveAll();
+        }
+
+        return {
+            result: 'ok',
+            list,
+            folders: new WorkspaceFolders(list),
+            storage,
+            damaged: loaded.result === 'damaged' ? 'lost' : loaded.result === 'ok' && loaded.damaged ? 'copy used' : 'no',
+            skipped: loaded.result === 'ok' ? loaded.skipped : 0,
+            migration: old?.migration,
+            carryOver: await findCarryOver(storage, data !== undefined || loaded.result === 'damaged', options),
+        };
+    } catch (error) {
+        return { result: 'failed', error };
+    }
+}
+
+// Adds the bookmarks of a carry-over copy to the ones made since.
+export function takeCarryOver({ list, storage }: OpenedWorkspace, offer: CarryOverOffer) {
+    list.change('user', () => {
+        list.merge(offer.data, ignoreCase);
+        list.updateFolders(getOpenFolders(), ignoreCase);
+    });
+    storage.carryOverAnswered();
+}
+
+// The data of version 1.x, or undefined if there is none. It is left as it is, so that going back is possible.
+// Without open folders none of the bookmarks could be taken over, so it has to wait until there is one.
+export async function readOldData(
+    state: KeyValueStore, defaultGroup: OpenOptions['defaultGroup']
+): Promise<{ data: ListData, view: Parameters<Storage['saveView']>[0], migration: MigrationResult } | undefined> {
+    let open = getOpenFolders();
+    let old = {
+        bookmarks: state.get(oldKeys.bookmarks),
+        groups: state.get(oldKeys.groups),
+        activeGroup: state.get(oldKeys.activeGroup),
+    };
+    if (open.length === 0 || old.bookmarks === undefined && old.groups === undefined) {
+        return undefined;
+    }
+
+    let empty = new BookmarkList({ folders: [], groups: [], bookmarks: [] }, defaultGroup);
+    empty.updateFolders(open, ignoreCase);
+    let { folders } = empty;
+    let { data, activeGroup, leftOut } = convertOldData(
+        old, folders, fsPath => locatePath(fsPath, folders), defaultGroup
+    );
+    let isMissing = await findMissingFiles(data.bookmarks, folders);
+    return {
+        data: {
+            ...data,
+            bookmarks: data.bookmarks.map(
+                bookmark => isMissing(bookmark) ? { ...bookmark, state: 'dormant' } : bookmark
+            ),
+        },
+        view: {
+            activeGroup,
+            hideAll: state.get(oldKeys.hideAll) === true,
+            hideInactiveGroups: state.get(oldKeys.hideInactiveGroups) === true,
+        },
+        migration: { migrated: data.bookmarks.length, leftOut },
+    };
+}
+
+// A problem with old copies must not keep the bookmarks from being used.
+async function findCarryOver(
+    storage: Storage, hasOwnData: boolean, options: OpenOptions
+): Promise<ReadonlyArray<CarryOverOffer>> {
+    try {
+        return await storage.findCarryOver(hasOwnData);
+    } catch (error) {
+        options.onError(error);
+        return [];
+    } finally {
+        void storage.deleteOldCopies();
+    }
+}

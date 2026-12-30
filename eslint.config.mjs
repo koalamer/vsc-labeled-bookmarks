@@ -22,8 +22,8 @@ export default [
         }
     },
     {
-        // the core has to stay testable without a window
-        files: ['src/core/**/*.ts', 'src/test/core/**/*.ts'],
+        // the core and the storage have to stay testable without a window
+        files: ['src/{core,storage}/**/*.ts', 'src/test/{core,storage}/**/*.ts'],
         rules: {
             'no-restricted-imports': ['error', 'vscode']
         }

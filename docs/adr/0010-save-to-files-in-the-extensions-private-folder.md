@@ -10,6 +10,6 @@ Bookmarks and groups are in one file, tracking data (placement history and file 
 
 ## Consequences
 
-- The extension has to protect the files itself: it keeps the previous good version, and sets a damaged file aside instead of deleting it.
+- The extension has to protect the files itself: it keeps a spare copy, written after the file itself, and sets a damaged file aside instead of deleting it.
 - The final save must use a direct file write, not `workspaceState`.
 - In remote windows (SSH, WSL, dev containers) the private folder is on the remote machine, while `workspaceState` is on the user's own. So that a rebuilt container doesn't lose the bookmarks, a copy of the bookmark file, without tracking data, is also kept in `workspaceState` and used only if the files are missing.
