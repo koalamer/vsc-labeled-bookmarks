@@ -20,5 +20,12 @@ export default [
             'eqeqeq': 'warn',
             'no-throw-literal': 'warn'
         }
+    },
+    {
+        // the core has to stay testable without a window
+        files: ['src/core/**/*.ts', 'src/test/core/**/*.ts'],
+        rules: {
+            'no-restricted-imports': ['error', 'vscode']
+        }
     }
 ];

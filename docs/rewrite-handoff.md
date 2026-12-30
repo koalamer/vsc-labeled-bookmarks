@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** the owner confirmed the plan on 2026-12-30. Work on step 2 of the [plan](#plan), on the branch `rewrite/2.0.0`.
+**Next action:** the owner confirmed the plan on 2026-12-30. Step 2 of the [plan](#plan) is done, on the branch `rewrite/2.0.0`. Continue with step 3.
 
 ## Where things stand
 
@@ -282,6 +282,7 @@ Worked out with the owner on 2026-12-30. Final: the owner confirmed the summary.
 - **Stacked icon:** only in the editor. In lists, each bookmark has its own icon.
 - **Shapes:** the bookmark gets the tighter corners everywhere, the other four stay as they are.
 - **Overview ruler:** keeps the group's color.
+- **Inactive group at the back of a stacked icon:** less faded than elsewhere, as it was easily missed (Claude, 2026-12-30).
 
 ### Own icons outside the editor
 
@@ -339,7 +340,7 @@ Use `shift+alt+b` for all prefixed shortcuts. It is unused in all three default 
 Work on the branch `rewrite/2.0.0`, made from `release/1.1.12`, which has the tests and the upgraded tools. Each step ends with its tests passing.
 
 1. **Safety net and tools.** Done.
-2. **Core without `vscode`:** bookmark list, data format, navigation order, icons, and the change tracker for typing, undo, and cut and paste. With the random edit test.
+2. **Core without `vscode`:** bookmark list, data format, navigation order, icons, and the change tracker for typing, undo, and cut and paste. With the random edit test. **Done,** in `src/core/`. The old extension doesn't use it yet.
 3. **Folders and storage:** workspace folders, saving and loading, migration from 1.x, carry-over copy. Load data first, then create objects and register commands, so that no dummy classes are needed.
 4. **User interface:** decorations, tree view, status bar, commands, popups, settings, shortcuts. One decoration type per icon, with labels set per range through `renderOptions`. Replaces the old code, which is then removed. From here on the extension can be used daily.
 5. **Outside changes:** git access, placement history, text search as the fallback, uncertain and dormant bookmarks.
@@ -369,8 +370,13 @@ The development tools were upgraded before the rewrite (`f92c9a8`), and `npm aud
 - ~~In what order do file changes and git events arrive on checkout?~~ **The file change comes first,** see [Order of events on checkout](#order-of-events-on-checkout).
 
 ### Edit tracking design
-- **Undo and cut/paste:** keep recently removed bookmarks and restore them when the same text is inserted again. `event.reason` tells undo and redo apart from other edits.
-- **The deleted text itself is not available:** a change event gives only its range and length (`rangeLength`), and [ADR 0004](adr/0004-translate-every-change-into-line-edits.md) rules out keeping old text. Recognise the block by its number of lines, and by each bookmark's line text at the same place in it, ignoring indentation.
+Built in step 2, in `src/core/line_edits.ts` (where lines go) and `src/core/change_tracker.ts` (what happens to bookmarks).
+
+- **Following a line:** it goes where the first remaining visible piece of its text goes. Only if nothing visible remains is it deleted or replaced.
+- **The deleted text itself is not available:** a change event gives only its range and length (`rangeLength`), and [ADR 0004](adr/0004-translate-every-change-into-line-edits.md) rules out keeping old text. A cut block is recognised by its number of line breaks, and by each bookmark's line text at the same place in it, ignoring indentation. The 100 latest deleted blocks are remembered.
+- **Undo and redo:** one undo can take back several edits, and VS Code doesn't say which. So the bookmarks of a file are remembered before each edit (500 states per file), and undo returns to the latest state that fits: same number of lines, same line text, untouched bookmarks in the right place. Labels and groups changed since are kept, and what the user moved or deleted is not brought back. If nothing fits, an undo is handled like any other edit.
+- **An uncertain bookmark keeps the line text of its lost line,** so that a later search can still find it. The user interface should show the text of its present line instead.
+- **Still to do in step 4:** telling typing from outside changes, see [What an outside change looks like](#what-an-outside-change-looks-like). The tracker is told the kind of each edit.
 
 ## Git awareness
 
@@ -781,7 +787,8 @@ Once letters on vector icons are gone, the `WithText` template and `gutter_icon_
 
 - Node 22 is installed through nvm and pinned in `.nvmrc`. If a shell can't find `node`, run `. ~/.nvm/nvm.sh` first. Node 22 support ends in April 2027.
 - `npm ci` installs the dependencies.
-- `npm run test:unit`: fast tests with a mocked API (`src/test/unit/`). 18 passing.
+- `npm run test:core`: fast tests of `src/core/`, without VS Code (`src/test/core/`). 51 passing. If a random edit test fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` runs it for longer.
+- `npm run test:unit`: fast tests of the old code with a mocked API (`src/test/unit/`). 18 passing.
 - `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 2 passing.
 - `npm run lint`: clean.
 - Not tested: Windows.

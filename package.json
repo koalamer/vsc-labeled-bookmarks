@@ -362,6 +362,7 @@
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src",
+    "test:core": "npm run compile && mocha --ui tdd \"out/test/core/**/*.test.js\"",
     "test:unit": "npm run compile && mocha --ui tdd -r out/test/unit/vscode_mock.js \"out/test/unit/**/*.unit.js\"",
     "test": "node ./out/test/runTest.js"
   },
