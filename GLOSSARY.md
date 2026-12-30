@@ -81,7 +81,7 @@ A record of where a bookmark was in one particular file version, or that its lin
 _Avoid_: Position, location
 
 **Confirmed placement**:
-A placement the user set by adding or moving the bookmark. A placement that was calculated instead is a **derived placement**.
+A placement the user set by adding or moving the bookmark, or by confirming its position. A placement that was calculated instead is a **derived placement**.
 _Avoid_: Manual placement, guessed placement
 
 **Placement history**:
@@ -97,11 +97,11 @@ A bookmark that has a position. The opposite of a dormant bookmark.
 _Avoid_: Active bookmark, live bookmark
 
 **Uncertain bookmark**:
-A placed bookmark whose position is a best guess, because an outside change couldn't be followed exactly.
+A placed bookmark whose position is a best guess, because a change to the file couldn't be followed exactly.
 _Avoid_: Drifted, broken or failed bookmark
 
 **Dormant bookmark**:
-A bookmark whose line disappeared through an outside change, kept in case the line comes back.
+A bookmark without a position, because its file is gone or an outside change removed its line. It is kept in case the file or line comes back.
 _Avoid_: Broken, lost, failed or inactive bookmark
 
 **Line edit**:

@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** continue the [planning interview](#planning-interview) at Q35. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
+**Next action:** continue the [planning interview](#planning-interview) with the navigation component, from Q54. **Do not start implementing:** the owner wants all details of the rewrite worked out first (2026-12-29).
 
 ## Where things stand
 
@@ -42,7 +42,7 @@ The reasons are in the ADRs. Later sections of this document hold the details.
 | [0010](adr/0010-save-to-files-in-the-extensions-private-folder.md) | Save to files in the extension's private folder | [Data format and storage](#data-format-and-storage) |
 
 ### Other decisions
-- **Minimum VS Code version:** raise to 1.97. Checked in the published typings: `DocumentPasteEditProvider` is in 1.97.0 and not in 1.96.0.
+- **Minimum VS Code version:** raise to 1.97. First decided for `DocumentPasteEditProvider`, which is no longer needed. Kept on 2026-12-30, because all checks in real windows were made there. Users of older versions stay on 1.1.x.
 - **Single-letter labels:** remove the special handling (uniqueness, relocation), so that all labels are generic. The owner never used it. Existing ones become ordinary labels. Needs a changelog entry.
 - **Letters on icons:** remove them from vector shapes. Unicode markers stay as they are; circled letters can replace the old look. The command to set a group's icon character is dropped from the adoption list.
 - **Dormant bookmarks** are shown in a collapsed section of the tree view, and visually marked if possible. *Proposed by Claude, no objection:* navigation skips them.
@@ -57,6 +57,7 @@ The reasons are in the ADRs. Later sections of this document hold the details.
 - **[Component list](#components)** and **[glossary](../GLOSSARY.md):** accepted.
 - **Hiding is only visual** (2026-12-30): "hide all" and "hide inactive groups" affect icons, never navigation or other operations. "Hide all" exists because a bookmark icon on a line kept VS Code from placing a breakpoint there by mouse click. It also reduces clutter in the editor.
 - **Shortcut prefix** (2026-12-30): change it from `ctrl+alt+b` to a fixed `shift+alt+b`. No setting for now, because this is simpler and has no clash. Needs a changelog entry.
+- **Groups are never restricted or linked to branches** (owner, 2026-12-30). The placement history alone takes care of branches. Rejected, not postponed.
 - **Shortcuts:** the new navigation shortcuts are accepted. `ctrl+alt+m`, `ctrl+alt+l`, `ctrl+alt+j` and `ctrl+alt+n` stay, despite their clashes. See [Keyboard shortcuts](#keyboard-shortcuts).
 
 ## Open decisions
@@ -64,14 +65,12 @@ The reasons are in the ADRs. Later sections of this document hold the details.
 The recommendations are Claude's, not the owner's.
 
 1. **[Commands and settings](#commands-and-settings-proposal):** is the proposal right?
-2. **Groups linked to branches** (step 6 of the plan, git level 3): still wanted? It was Claude's idea and the owner was never asked directly. *Recommended: leave it out of 2.0.0,* and treat it as a later feature.
-3. **Q35 to Q40** of the [planning interview](#planning-interview), about the change tracker.
 
 Still to be detailed: the components not marked as done in the [planning interview](#planning-interview), and the test plan.
 
 ## Planning interview
 
-The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Paused on 2026-12-30 with Q35 to Q40 asked and unanswered.
+The owner is being interviewed about one component at a time, with the `grill-with-docs` skill (`/mattpocock-skills:grill-with-docs <component>`, which only the owner can start). Q1 to Q53 are answered.
 
 **How it works**
 - Questions come in rounds and are numbered through the whole interview. Each has a recommended answer that a "yes" accepts.
@@ -86,7 +85,7 @@ The owner is being interviewed about one component at a time, with the `grill-wi
 |---|---|
 | Bookmark list, workspace folders | Done |
 | Data format, storage | Done |
-| Change tracker, git access | In progress. Following outside changes is settled ([ADR 0004](adr/0004-translate-every-change-into-line-edits.md)), Q35 to Q40 are open. |
+| Change tracker, git access | Done |
 | Navigation | Scopes and shortcuts decided, the rest not discussed |
 | Import/export | Not discussed, apart from folder mapping and skipping identical bookmarks |
 | Icons | Technique tested, not discussed otherwise |
@@ -95,12 +94,7 @@ The owner is being interviewed about one component at a time, with the `grill-wi
 ### Open questions
 The recommendations are Claude's.
 
-- **Q35, showing uncertain bookmarks.** How does the user notice them, and do they work normally? *Recommended:* they work like any other bookmark, including next and previous. The tree view adds the word "uncertain", and the icon gets a small question mark.
-- **Q36, becoming certain again.** *Recommended:* when the user confirms the position from the tree view, when tracking later finds the line exactly, or when the bookmark is removed and added again. Jumping to it isn't enough.
-- **Q37, repeated line text.** Several lines match the saved text, such as `}`, and the nearest is taken. *Recommended:* mark as uncertain. Only a single match counts as certain.
-- **Q38, copy and paste.** Cutting and pasting a line moves its bookmark. Should pasting a *copied* line create another bookmark? *Recommended:* no. Of a cut line pasted twice, only the first paste gets the bookmark. This would change the [edit tracking design](#edit-tracking-design): the clipboard hook would not be needed, and it is the only recorded reason for requiring VS Code 1.97, so the minimum version could be reconsidered.
-- **Q39, joining two lines by hand** when both have a bookmark. 1.1.x deletes the second one. *Recommended:* keep both, with a stacked icon. Delete a bookmark only when the whole text of its line is deleted.
-- **Q40, deleting a file in VS Code.** 1.1.x deletes its bookmarks at once, but VS Code can undo the deletion. *Recommended:* make them dormant, so that they return with the file. The same for a file moved out of all open folders, which would refine the earlier decision to treat it as deleted.
+None recorded. Next: navigation.
 
 ### Testing facts in a real window
 The checks so far used a throwaway extension outside the repository, started with `--extensionDevelopmentPath`, a temporary `--user-data-dir` and `--extensions-dir`, and `--disable-workspace-trust`. Clear the `VSCODE_*` and `ELECTRON_RUN_AS_NODE` environment variables first. Results were read from a file the extension wrote. Screenshots and key presses went through `--remote-debugging-port`. VS Code 1.151.1 is in `.vscode-test/`. Other versions can be downloaded with `downloadAndUnzipVSCode` from `@vscode/test-electron`. A window opens for a few seconds.
@@ -134,7 +128,7 @@ Accepted by the owner on 2026-12-30. Listed in the suggested planning order; eac
 | 2 | Workspace folders | Folder ids, turning folder plus relative path into a location and back, the "inside the workspace" check, noticing added and removed folders | Thin layer |
 | 3 | Data format | The versioned JSON, and checking untrusted data. Shared by storage and import/export. | No |
 | 4 | Storage | Loading, delayed saving, the carry-over copy, migration from 1.1.x, view settings | Yes |
-| 5 | Change tracker | Turning every kind of change into line edits and applying them: typing, undo, cut/copy/paste, file rename and delete, outside changes. Placement and dormant rules. | Core: no. Event sources: yes |
+| 5 | Change tracker | Turning every kind of change into line edits and applying them: typing, undo, cut/paste, file rename and delete, outside changes. Placement and dormant rules. | Core: no. Event sources: yes |
 | 6 | Git access | Running git safely and read-only: blob ids, diffs, common ancestor | Only to find git and check trust |
 | 7 | Navigation | Order of bookmarks, scopes, next and previous, expanding the selection, jumping | Core: no. Jumping: yes |
 | 8 | Import/export | Choosing what to export, mapping folders, conflict options, preview, merging | Core: no. Dialogs: yes |
@@ -163,7 +157,7 @@ Worked out with the owner on 2026-12-30. Final: the owner confirmed the summary.
 - **Nested folders:** see [ADR 0009](adr/0009-outermost-folder-owns-the-bookmark.md).
 - **Order:** folders as in the Explorer, then relative path, line and column.
 - **Missing folder added again** at the same location: its bookmarks return without a prompt. Folders are recognised by location, not name.
-- **File moved between open folders:** its bookmarks follow. Moved out of all of them: treated as deleted. What happens to a deleted file's bookmarks belongs to the change tracker.
+- **File moved between open folders:** its bookmarks follow. Moved out of all of them, or deleted: they become dormant, see [Change tracker](#change-tracker).
 - **What can be bookmarked:** any text file inside an open folder, including remote and virtual folders. Notebook cells, unsaved new files and the old side of a diff are refused with a short message.
 - **Dormant bookmarks** don't count in the status bar, are deleted with their group, and can be deleted or relabeled from the tree view.
 - **No undo** for bookmark operations in 2.0.0. Ask before deleting a group that has bookmarks, with their number, dormant ones included. Deleting one bookmark stays immediate.
@@ -205,6 +199,29 @@ Worked out with the owner on 2026-12-30. All questions are answered.
 - **View settings** (active group, the two hide switches) stay in `workspaceState`, saved at once.
 - **[Storage format](#storage-format):** version 1 accepted.
 - **Carry-over copies** are deleted when their folder hasn't been opened for 90 days.
+
+## Change tracker
+
+Worked out with the owner on 2026-12-30. Final: the owner confirmed the summary. For outside changes, see [ADR 0004](adr/0004-translate-every-change-into-line-edits.md) and [ADR 0006](adr/0006-keep-dormant-bookmarks.md).
+
+**Decided** (2026-12-30)
+- **Uncertain bookmarks** work like any other, including next and previous. The tree view adds the word "uncertain", and the icon gets a small question mark.
+- **Becoming certain again:** by "Confirm position" in the tree view, when tracking later finds the line exactly, or when the bookmark is removed and added again. Jumping to it isn't enough.
+- **Repeated line text:** if the text search finds several matches, take the nearest and mark the bookmark as uncertain. If the replaced block is known, only matches inside it count.
+- **Copy and paste** never creates bookmarks. Of a cut line pasted twice, only the first paste gets the bookmark. So no clipboard hook is needed.
+- **Joining two bookmarked lines** keeps both bookmarks, with a stacked icon. Typing deletes a bookmark only when the whole text of its line is deleted.
+- **Deleting a file in VS Code,** or moving it out of all open folders, makes its bookmarks dormant.
+- **Block replaced inside the editor** (formatter, refactoring, AI assistant, paste over a selection): search for the line text inside the new block. If not found, keep the bookmark at the expected line within the block, as uncertain. An edit within a single line only updates the line text, and the bookmark stays certain. A block replaced by nothing deletes its bookmarks, apart from undo and cut/paste.
+- **Undo and redo** of text edits put bookmarks back exactly as they were, including deleted, joined and uncertain ones, for as long as the window is open. After a restart, undo is like any other edit.
+- **Cut and paste:** the first insertion that matches a deleted block brings its bookmarks back, also in another file of the workspace, until the window closes. Indentation is ignored, and the latest matching block is used. VS Code doesn't tell cutting from deleting, so a deleted bookmark may occasionally reappear when an older copy of its line is pasted. Accepted.
+- **Files that are not open** are checked at start-up, when opened, before jumping to a bookmark in them, and with the refresh command. No file watcher. If next or previous reaches a bookmark that turns out to be dormant, it goes on to the following one.
+- **Files renamed outside VS Code:** follow renames that git reports between commits. Otherwise the bookmarks become dormant, and return if the file reappears at its old path or git later reports the rename.
+- **Lines removed by an outside change without git:** dormant if VS Code reports that the block was replaced by nothing. They return by the cut and paste rules, or if git later finds the line.
+- **File versions to remember:** committed ones, plus only the latest saved uncommitted one, replaced at each save. If that content is committed later, its entry becomes a committed one.
+- **Without the git extension,** git isn't used, and we don't look for the program elsewhere.
+- **"Move bookmark to cursor"** in the tree view moves any bookmark, dormant and uncertain ones included, to the cursor's line, keeping its label and group. The new position counts as confirmed. One bookmark at a time, no bulk version in 2.0.0. *Possible later feature* (owner's idea): the same as an editor action, choosing the bookmark from a popup list, perhaps with uncertain and dormant ones at the top.
+- **Blank lines:** a deleted block in which all bookmarked lines are blank gets its bookmarks back only through undo. Otherwise pressing Enter could match it.
+- **Git timing:** start git 0.5 s after the last outside change, and give up after 5 s, using the text search until the next check. Constants, not settings. Bookmarks in open files shift at once by what VS Code reports, and git then corrects them. Anything typed in between is kept and applied on top.
 
 ## Navigation scopes
 
@@ -251,9 +268,8 @@ Use `shift+alt+b` for all prefixed shortcuts. It is unused in all three default 
 1. **Safety net and 1.1.12.** Done.
 2. **New core.** A bookmark store and edit tracker that don't import `vscode`, plus thin layers for decorations, commands, tree and storage. Load data first, then build objects and register commands, so no dummy classes are needed. Use in-memory icons and one decoration type per group, with labels set per range through `renderOptions`. Migrate the existing data and keep the old keys for rollback. Include the small UI items from the adoption list.
 3. **Storage.** Versioned JSON export/import. Include bookmark IDs, folder-relative paths, dormant bookmarks and placement history in the format from the start.
-4. **Edit tracking.** Undo, cut/paste and copy/paste.
+4. **Edit tracking.** Undo and cut/paste.
 5. **Outside changes.** Git comparison with placement history, and a search for the line text as the fallback.
-6. **Branch-linked groups.** Git level 3. Not confirmed, see [open decisions](#open-decisions).
 
 The development tools were upgraded before the rewrite (`f92c9a8`), and `npm audit` was clean on 2026-12-29. Held back on purpose:
 - TypeScript 5.9: `typescript-eslint` 8.79 doesn't support TypeScript 7.
@@ -264,13 +280,12 @@ The development tools were upgraded before the rewrite (`f92c9a8`), and `npm aud
 ### Check in a real VS Code window first
 - ~~Before step 2: do gutter icons work from `data:` URIs?~~ **Yes,** so no icon files are needed. Checked on 2026-12-30 with screenshots on Linux, in 1.97.0 and 1.151.1: base64 and percent-encoded URIs, in the gutter and the tree view, including transparency and emoji. One decoration type with a different label per range (`renderOptions`) works too.
 - Before step 2: does a bookmark icon still keep a breakpoint from being placed by mouse click? "Hide all" stays either way, but the README note may be outdated.
-- Before step 4: does the copy-side paste hook work as described below?
+- Before step 4: is `document.isDirty` a reliable sign of an outside change, also after undoing back to the saved state?
 - Before step 5: in what order do file changes and git events arrive on checkout?
 
 ### Edit tracking design
-- **Undo and cut/paste:** keep recently removed bookmarks with their deleted text and offset. Restore them when that text is inserted again. `event.reason` tells undo and redo apart from other edits.
-- **Copy/paste:** register a `DocumentPasteEditProvider` with only `prepareDocumentPaste`, to record the copied ranges and text. Match the recorded text against later insertions. Not implementing the paste side leaves normal pasting alone.
-- The hook runs on both copy and cut, but only when `editor.pasteAs.enabled` is on.
+- **Undo and cut/paste:** keep recently removed bookmarks and restore them when the same text is inserted again. `event.reason` tells undo and redo apart from other edits.
+- **The deleted text itself is not available:** a change event gives only its range and length (`rangeLength`), and [ADR 0004](adr/0004-translate-every-change-into-line-edits.md) rules out keeping old text. Recognise the block by its number of lines, and by each bookmark's line text at the same place in it, ignoring indentation.
 
 ## Git awareness
 
@@ -278,7 +293,7 @@ The development tools were upgraded before the rewrite (`f92c9a8`), and `npm aud
 |---|---|---|
 | 1. Follow content | Compare old and new lines, move bookmarks to match | Moderate, no git needed |
 | 2. Remember positions | Store positions per file version, so A → B → A restores exactly | Moderate, no git needed |
-| 3. Link groups to branches | Checkout activates that branch's group | Easy, uses the git extension |
+| 3. Link groups to branches | Checkout activates that branch's group | Rejected by the owner |
 | 4. Separate sets per branch | Fully independent bookmarks | Hard, not recommended |
 
 **Level 1:** dropped on 2026-12-30. It would have saved a hash of each line and compared them after an outside change. The [simulation](#simulation-results) below was done with it. The search for the line text replaces it where git can't help.
@@ -336,7 +351,7 @@ Rules:
 For unsaved text, untrusted workspaces and projects without git, see [ADR 0004](adr/0004-translate-every-change-into-line-edits.md).
 
 ### Files that are not open
-Store the content id of each bookmarked file as last seen. Compare it when the file is opened and at start-up for files already open, then place the bookmarks if it differs. Before navigating to a bookmark, open its file and do the same check first. A file watcher for closed files is optional; without one, the tree view can show old line numbers until the file is opened.
+Store the content id of each bookmarked file as last seen. Compare it at start-up, when the file is opened and with the refresh command, then place the bookmarks if it differs. Before navigating to a bookmark, open its file and do the same check first. There is no file watcher, so the tree view can show old line numbers until the next check.
 
 ### Facts checked in the VS Code source (`main`, version 1.152.0)
 - When an open file is reloaded from disk, `ModelService._computeEdits` sends **one** replacement from the first to the last changed line. So open files do get an event on checkout, but a very coarse one. Closed files get none.
@@ -382,7 +397,7 @@ Changes with the same shift everywhere already work by luck, so tests need uneve
 - Unsaved files: follow the editor content, not the disk.
 - Stash, reset and formatters: no branch change, but content still moves.
 - Line endings changed by git: ignore them when comparing and when calculating content ids.
-- Several repositories, detached HEAD, no git extension: only level 3 is affected.
+- Several repositories, detached HEAD, no git extension: must not break anything.
 
 ## Multi-folder workspaces
 

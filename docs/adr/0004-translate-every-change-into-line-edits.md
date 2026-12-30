@@ -18,5 +18,5 @@ After an outside change, a bookmark is placed by the first step that applies:
 
 ## Consequences
 
-- For a file that isn't open, an outside change is noticed only when the file is next opened, so the tree view can show old line numbers until then.
+- For a file that isn't open, an outside change is noticed only at start-up, when the file is opened or jumped to, or when the user refreshes, so the tree view can show old line numbers until then.
 - Outside changes to untracked files, to lines never committed, in untrusted workspaces and in projects without git are followed less reliably.
