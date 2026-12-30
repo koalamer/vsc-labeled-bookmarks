@@ -2,7 +2,7 @@
   "name": "labeled-bookmarks",
   "displayName": "Labeled Bookmarks",
   "description": "Bookmarks, multiple groups, customizable visuals",
-  "version": "1.1.12",
+  "version": "1.99.0",
   "publisher": "koalamer",
   "icon": "resources/vsc-labeled-bookmarks-logo.png",
   "repository": {
@@ -290,7 +290,7 @@
       "properties": {
         "labeledBookmarks.colors": {
           "type": "array",
-          "description": "Array of names and color codes that will be available as bookmark group colors, eg: [[\"red\": \"ff0000\"], [\"green\": \"00ff00\"]]",
+          "description": "Array of names and color codes that will be available as bookmark group colors, eg: [[\"red\", \"ff0000\"], [\"green\", \"00ff00\"]]",
           "default": [
             [
               "teal",
@@ -320,7 +320,7 @@
         },
         "labeledBookmarks.unicodeMarkers": {
           "type": "array",
-          "description": "Array of names and unicode characters that will be available as extra decoration shapes for bookmark groups, eg: [[\"look\": \"👀\"], [\"bug\",\"🐞\"]]",
+          "description": "Array of names and unicode characters that will be available as extra decoration shapes for bookmark groups, eg: [[\"look\", \"👀\"], [\"bug\",\"🐞\"]]",
           "default": [
             [
               "look",

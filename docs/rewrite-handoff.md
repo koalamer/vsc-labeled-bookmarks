@@ -9,7 +9,7 @@ State as of 2026-12-30. This is for whoever continues the work in a new session,
 
 **Goal:** understand the extension, then rewrite it in steps with better structure, JSON export/import, smarter bookmark tracking and git awareness.
 
-**Next action:** the owner confirmed the plan on 2026-12-30. Steps 2 to 6 of the [plan](#plan) are done, on the branch `rewrite/2.0.0`. Continue with step 7, see [Notes for step 7](#notes-for-step-7).
+**Next action:** the owner confirmed the plan on 2026-12-30. Steps 2 to 6 of the [plan](#plan) are done, on the branch `rewrite/2.0.0`, and step 7 is prepared. What is left is for the owner: see [Publishing](#publishing).
 
 ## Where things stand
 
@@ -347,7 +347,7 @@ Work on the branch `rewrite/2.0.0`, made from `release/1.1.12`, which has the te
 4. **User interface:** decorations, tree view, status bar, commands, popups, settings, shortcuts. One decoration type per icon, with labels set per range through `renderOptions`. Replaces the old code, which is then removed. From here on the extension can be used daily. **Done,** in `src/ui/`, `src/edit_events.ts` and `src/extension.ts`.
 5. **Outside changes:** git access, placement history, text search as the fallback, uncertain and dormant bookmarks. **Done,** in `src/git/`, `src/git_access.ts`, `src/file_checks.ts`, `src/core/file_diff.ts` and `src/core/placement_history.ts`.
 6. **Import and export.** **Done,** in `src/core/import_export.ts`, `src/core/folder_mapping.ts`, `src/ui/exporter.ts` and `src/ui/importer.ts`.
-7. **Release:** README, changelog, a check of the marketplace's handling of older VS Code versions, then the pre-release and 2.0.0.
+7. **Release:** prepared, except for publishing, see [Publishing](#publishing). README, changelog, a check of the marketplace's handling of older VS Code versions, then the pre-release and 2.0.0.
 
 **For the changelog,** changes that users of 1.x will notice:
 - Needs VS Code 1.97.
@@ -419,9 +419,9 @@ What the code offers after step 6 (2026-12-30):
 - Next and previous also have their shortcut when no editor is open, but not while the terminal has the focus.
 - Cancelling the question about deleting saved line text turns the setting on again.
 
-**Tried in real windows** (Linux): adding a second folder with the carry-over question, and removing the first one with "Move to Another Folder…" (1.151.1). Icons, tree view, popups and status bar with screenshots (1.97.0 and 1.151.1). Not tried: saving an untitled workspace, light themes, remote windows, and import and export by hand (its window tests answer the dialogs themselves).
+**Tried in real windows** (Linux): adding a second folder with the carry-over question, and removing the first one with "Move to Another Folder…" (1.151.1). Icons, tree view, popups and status bar with screenshots (1.97.0 and 1.151.1). After step 6 also Light Modern, the export and import popups and the "…" menu, with screenshots (1.151.1). Not tried: saving an untitled workspace, remote windows, and the system's own dialogs for choosing the export file.
 
-**Tests in 1.97:** Mocha 12 doesn't load there, as the Node in it can't `require()` ES modules. The window tests were run in 1.97.0 with Mocha 11 installed in a copy outside the repository, the last time after step 6. Decide by step 7 how to run them there regularly, for example by going back to Mocha 11.
+**Tests in 1.97:** `VSCODE_VERSION=1.97.0 npm test`. The Node in it can't `require()` ES modules, which Mocha 12 contains, so `src/test/suite/index.ts` loads Mocha's single-file browser bundle there. Going back to Mocha 11 was rejected, as `npm audit` reports three vulnerabilities with it.
 
 **Working with the owner:** ask before each commit and before starting a step. The owner tries things out in a real window from step 4 on.
 
@@ -774,12 +774,22 @@ Decided with the owner on 2026-12-30.
 - **Where the data is:** VS Code keeps workspace storage in `state.vscdb`, an SQLite file in `workspaceStorage/<id>/` in its user data folder. All of an extension's data is under one key, its extension id. Seen on the owner's machine: `koalamer.labeled-bookmarks`.
 - **A new extension can't read that key** through the VS Code API. Reading the database file directly would be fragile, and would break the rule about staying inside the workspace. It would only work if the old extension helped, through an API (`getExtension(...).exports`) or an export command, so users would need both installed.
 - **A new major version keeps the id,** so it can read the old data directly. Name and publisher must not change.
-- **Older VS Code:** the marketplace should keep offering 1.x to versions below 1.97. From memory, to be checked.
+- **Older VS Code** keeps getting 1.x. Checked on 2026-12-30: VS Code 1.97.0 installed the latest version of other extensions that still supports it, and not their newest one (1.151.1 did).
 - **Trying it out:** first a complete pre-release for users who opt in, then 2.0.0 after about two weeks without serious problems. The owner builds the VSIX file locally and publishes it by hand, as always. No automated releases.
 - **Repository:** the GitHub repository (`origin`) is a public archive, so nothing can be pushed to it. The owner will unarchive it once the new version works well.
 - **Downgrading is possible,** with "Install Specific Version" in the Extensions view or a VSIX file. So old keys must survive. A downgraded version sees the bookmarks as they were at migration, without later changes.
 - **Upgrading again** doesn't repeat the migration. Offer a command to import the old version's bookmarks.
 - **Deleting old data:** only through a command. It holds text of bookmarked lines, so users need a way to remove it.
+
+### Publishing
+For the owner. Prepared by Claude on 2026-12-30.
+
+- **Version numbers:** the marketplace accepts only `major.minor.patch`, and a pre-release needs another number than the release ([VS Code documentation](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#prerelease-extensions)). VS Code updates everyone to the highest number they may have. So pre-releases are 1.99.x, below 2.0.0, and 1.99.0 is set in `package.json`.
+- **Pre-release:** `npx @vscode/vsce package --pre-release`. Without `--pre-release`, all users of 1.x would get it. The option has to be given when packaging, not only when publishing.
+- **Release:** set the version to 2.0.0 (`npm version 2.0.0 --no-git-tag-version`) and the date in the changelog, then `npx @vscode/vsce package`.
+- **Pictures in the README** are loaded from the GitHub repository. The new ones have the names of the old ones, so that the old ones are shown until the repository is unarchived and pushed, instead of nothing.
+- **Try before publishing:** export and import with the system's file dialogs, saving an untitled workspace, remote windows, Windows and macOS if possible.
+- **Upgrading was tried** (2026-12-30, Linux, 1.151.1): with the packaged 1.99.0 installed over the published 1.1.11, two bookmarks, a label, two groups and the active group were taken over, and the migration message was shown.
 
 ## Security and privacy
 
@@ -851,6 +861,6 @@ Once letters on vector icons are gone, the `WithText` template and `gutter_icon_
 - `npm ci` installs the dependencies.
 - `npm run test:core`: fast tests of `src/core/`, `src/storage/` and `src/git/`, without VS Code. The git tests need git and make temporary repositories. 132 passing. If a random edit test fails, repeat it with the number in the message: `SEED=123 npm run test:core`. `ROUNDS=40000` runs it for longer.
 - `npm run icon-font`: makes `resources/icons.ttf` from the shapes in `src/core/icons.ts`. Needed only after changing a shape.
-- `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 29 passing, in about 40 seconds. `TEST_FILE=file_checks` runs only the test files with this in their name; only `extension` and `edit_events` need the focus, so the others can run at the same time. Leave the window in front, as undo, cut and paste need the keyboard focus. `VSCODE_VERSION=1.97.0` chooses a version, but see [Notes for step 7](#notes-for-step-7) about 1.97.
+- `npm test`: opens a real VS Code window with a separate profile; downloads VS Code the first time. 29 passing, in about 40 seconds. `TEST_FILE=file_checks` runs only the test files with this in their name; only `extension` and `edit_events` need the focus, so the others can run at the same time. Leave the window in front, as undo, cut and paste need the keyboard focus. `VSCODE_VERSION=1.97.0` chooses a version, but see [Notes for step 7](#notes-for-step-7) about 1.97. Run `extension` and `edit_events` alone, as a window that opens meanwhile can take the focus.
 - `npm run lint`: clean.
 - Not tested: Windows.

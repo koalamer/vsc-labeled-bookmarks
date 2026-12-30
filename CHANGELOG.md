@@ -2,7 +2,44 @@
 
 All notable changes to the "vsc-labeled-bookmarks" extension will be documented in this file.
 
-## [1.1.12] - 2026-12-29
+## [2.0.0] - Unreleased
+
+A complete rewrite. Your bookmarks are taken over from 1.x, and the old data is kept, so that you can go back. Versions 1.99.x are pre-releases of 2.0.0.
+
+### New
+
+- Bookmarks stay on their lines when files change outside the editor, for example when switching git branches. This uses git if it is available, and the text of the line otherwise
+- Bookmarks whose position isn't certain have a question mark on their icon, and can be confirmed or moved to the cursor in the tree view
+- Bookmarks whose file or line is gone are kept as "dormant", and come back when it does
+- Undo, and cut and paste, bring bookmarks back
+- Export and import of bookmarks
+- Next and previous bookmark within the current file, for the active group (`ctrl+shift+alt+k` and `j`) or all groups (`shift+alt+b k` and `j`)
+- Support for workspaces with several folders. When you add or remove a folder, you can take the bookmarks along
+- A stacked icon for lines with several bookmarks
+- Right-click menu in the tree view, with new actions such as "Move to Group"
+- New bookmark icon with tighter corners, an own icon in the Activity Bar, and group icons in lists and the status bar
+- The status bar shows when icons are hidden
+- Settings to not save the text of bookmarked lines, and to not use git
+
+### Changed
+
+- VS Code 1.97 or later is needed
+- Shortcuts that began with `ctrl+alt+b` now begin with `shift+alt+b`, as VS Code uses the old one for the Secondary Side Bar. Shortcuts you changed yourself stay as they are
+- Only files inside an open folder can be bookmarked, and links that lead out of it don't count. Bookmarks of other files are not taken over from 1.x
+- Deleting a file no longer deletes its bookmarks, they become dormant
+- With several cursors, adding and removing treats all lines together, also for labeled bookmarks
+- One-character labels are no longer unique, and work like all others
+- Icons no longer show the letter of groups with a one-character name
+- Next and previous open files in the preview tab
+- If a line has several bookmarks of the active group, all their labels are shown
+
+### Removed
+
+- "Clear failed jump flags", which is no longer needed
+
+## [1.1.12] - Not released
+
+These fixes are part of 2.0.0.
 
 - Navigating to a bookmark scrolls its line to the center of the editor
 - Fix some bookmarks remaining after their file is deleted
