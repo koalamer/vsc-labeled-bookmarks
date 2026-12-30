@@ -6,6 +6,8 @@ src/**
 .nvmrc
 .yarnrc
 CONTRIBUTING.md
+AGENTS.md
+CLAUDE.md
 **/tsconfig.json
 eslint.config.mjs
 **/*.map

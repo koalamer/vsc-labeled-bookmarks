@@ -14,6 +14,12 @@ npm run compile   # compiles src/ into out/
 
 All dependencies are development tools. The published extension has none, and should stay that way.
 
+Some are held back on purpose:
+- `@types/vscode` and `@types/node`, to notice when something needs more than VS Code 1.97, which has Node 20.
+- TypeScript 5.9, as `typescript-eslint` 8.79 doesn't support TypeScript 7.
+- `@vscode/test-electron` 3, as version 4 needs Node 24.5.
+- `overrides` in `package.json`: Mocha 12 asks for vulnerable versions of `glob` and `minimatch`. Remove them once Mocha is updated. Mocha 11 has vulnerable dependencies too.
+
 ## Running
 
 Press `F5` in VS Code. This compiles the code, keeps watching for changes, and opens a second window with the extension loaded. After changing something, reload that window with `Ctrl+R` (`Cmd+R` on macOS).
@@ -27,7 +33,7 @@ Press `F5` in VS Code. This compiles the code, keeps watching for changes, and o
 | `npm test` | Compiles, runs lint, and then the tests in a real VS Code window. Downloads VS Code the first time. |
 
 **Window tests**
-- Leave the window in front while they run: undo, cut and paste only work with the keyboard focus.
+- Leave the window in front while they run: undo, cut and paste only work with the keyboard focus. Only `extension` and `edit_events` need it. The other files can run at the same time as each other, but run those two alone.
 - `TEST_FILE=file_checks npm test` runs only the test files with this in their name.
 - `VSCODE_VERSION=1.97.0 npm test` uses another version of VS Code. Test with 1.97.0, the oldest supported version, before a release.
 - They need the workspace that `npm test` makes, so start them from there and not with the launch configuration "Extension Tests".
@@ -50,7 +56,9 @@ There is no automated testing on GitHub, so please run everything before opening
 
 - [GLOSSARY.md](GLOSSARY.md) has the names to use in code, documents and the user interface.
 - [docs/adr/](docs/adr/) has the important decisions and their reasons.
-- [docs/rewrite-handoff.md](docs/rewrite-handoff.md) has the details of the design of version 2.
+- [docs/design.md](docs/design.md) has the rules of how the extension behaves, what was rejected, and the known limits.
+- [docs/vscode-behavior.md](docs/vscode-behavior.md) has what VS Code and git were seen to do.
+- [AGENTS.md](AGENTS.md) is a short summary for AI agents. `CLAUDE.md` only refers to it.
 - After changing a shape in `src/core/icons.ts`, run `npm run icon-font` to update `resources/icons.ttf`.
 
 ## Packaging
@@ -79,3 +87,12 @@ For the maintainer:
 - Don't forget `--pre-release` for those. It is stored in the package, and without it every user gets the update.
 
 The extension's name and publisher must never change, as VS Code keeps the bookmarks of users under them.
+
+### Before 2.0.0 is released
+
+- [ ] Try by hand: export and import with the system's file dialogs, saving an untitled workspace, remote windows, and Windows and macOS if possible. Riskiest on Windows are paths, line endings, finding git, and `ctrl+alt` shortcuts.
+- [ ] Publish 1.99.x as a pre-release, and wait about two weeks without serious problems.
+- [ ] Unarchive the GitHub repository and push. The pictures in the README are loaded from there, so the marketplace shows the old ones until then.
+- [ ] Set the date in the changelog.
+
+Upgrading from 1.1.11 to 1.99.0 was tried on Linux, and took over bookmarks, labels, groups and the active group.

@@ -1,0 +1,176 @@
+# Design
+
+How the extension behaves, and why. The basic decisions are in [adr/](adr/), the terms in [GLOSSARY.md](../GLOSSARY.md), and what VS Code and git do in [vscode-behavior.md](vscode-behavior.md). Most of this was decided with the owner in December 2026.
+
+The guiding ideas: bookmarks and their data are never lost silently, simple solutions are preferred, and best effort is enough for files outside git.
+
+## Structure
+
+- **Bookmark list** (`src/core/bookmark_list.ts`): all bookmarks, groups, folders and placement histories. It is the only place that changes them, and reports each user action as one event, which the other parts react to. Everything is referred to by id.
+- **Workspace folders** (`src/workspace_folders.ts`): the only part that knows real locations. It turns folder and relative path into a location and back.
+- **Data format** (`src/core/data_format.ts`): the JSON, and all checks of untrusted data.
+- **Storage** (`src/storage/`, `src/open_workspace.ts`): everything is loaded first, and the other objects are created afterwards. If the data can't be loaded or is from a newer version, every command only shows the reason, and nothing is saved.
+- **Change tracker** (`src/core/change_tracker.ts`): what edits do to bookmarks. `src/edit_events.ts` tells it which kind each edit is.
+- **File checks** (`src/file_checks.ts`): compares files with their bookmarks after outside changes, with the help of `src/git/` and `src/core/placement_history.ts`.
+- **User interface** (`src/ui/`): decorations belong here, not to the groups.
+
+## Bookmarks and groups
+
+- **Toggling looks only at the active group.** Without one of its bookmarks on the line, one is added. With one, it is removed. With several, a popup asks which.
+- **Several cursors** are reduced to a set of lines first, and a selection counts as its first line. If any line has no bookmark, those lines get one and the others are left alone. Only if all have one, all are removed.
+- **Labels:** the same rule decides whether a label is asked for. Once a label was typed, nothing is ever removed: if all lines have a bookmark by then, new ones are added beside them, except where the group has the same label.
+- **Bookmarks sharing a line** are never merged or dropped, as they can separate again. They can come together by editing, moving between groups, or an import.
+- **Next and previous** stop once per line. Lists show every bookmark.
+- **Order:** folders as in the Explorer, then path, line and column.
+- **The column** is set when adding, and doesn't follow edits.
+- **Groups:** names are unique and case-sensitive, with at most 40 characters. There is always at least one. Deleting the active one activates the first of the rest.
+- **No undo** for bookmark operations. Deleting several at once asks first. Ticking them in a popup counts as the answer.
+- **What can be bookmarked:** text files inside an open folder, remote and virtual ones included. Not notebook cells, unsaved new files, the old side of a diff, or files behind a link that leads out of the folders.
+
+## Following lines
+
+All changes become [line edits](adr/0004-translate-every-change-into-line-edits.md).
+
+**Typing**
+- A line goes where the first remaining visible piece of its text goes. A bookmark is only deleted if the whole text of its line is.
+- A block that is replaced in one edit (formatter, refactoring, AI assistant) is searched for the line text. If it isn't there, the bookmark stays at the expected line as uncertain. An edit within one line only updates the line text.
+- **Undo and redo** put bookmarks back as they were. VS Code doesn't say which edits an undo takes back, so the bookmarks of a file are remembered before each edit (500 states), and the latest state that fits the file is used. What the user has changed since, such as labels, is kept.
+- **Cut and paste:** the first insertion that matches a deleted block brings its bookmarks back, also in another file. VS Code doesn't give the deleted text, so a block is recognised by its number of lines and the line texts of its bookmarks, ignoring indentation. The latest 100 blocks are remembered. Blocks in which all bookmarked lines are blank don't count, as pressing Enter could match them.
+- Copying never creates bookmarks.
+
+**Outside changes**
+- Files are checked at the start, when opened, before jumping to a bookmark in them, and with the refresh command. There is no file watcher.
+- In open files, bookmarks first move by what VS Code reports. Git then corrects them, 0.5 s after the last change. What was typed in between is applied on top. After 5 s git is given up until the next check.
+- After its first check, an open file is followed edit by edit, so only bookmarks touched by an outside change are placed again. A tracked file without `contentId` counts as never checked.
+- **Placement history** ([ADR 0005](adr/0005-placement-history-by-file-version.md)): a known version of the file gives the line at once. Otherwise the nearest ancestor commit is compared, confirmed placements first, then the common ancestor, then the two versions directly. Then comes the search by line text.
+- Files that git converts (Git LFS and other filters, `working-tree-encoding`) are handled without git, as their committed versions say nothing about lines.
+- Renames are followed between commits, within the same open folder.
+
+**Uncertain and dormant** ([ADR 0006](adr/0006-keep-dormant-bookmarks.md))
+- An uncertain bookmark works like any other. It becomes certain by "Confirm Position", by moving it, or when a later check finds the line exactly. Jumping to it isn't enough.
+- It keeps the text of the line it lost, so that a later search can find it. The user interface shows the text of the present line if the file is open.
+- Dormant bookmarks are skipped by navigation and not counted. Deleting their group deletes them.
+- "Move Bookmark to Cursor" deletes the placement history of a certain bookmark, as that is about the earlier line, but keeps that of an uncertain or dormant one.
+
+## Navigation
+
+- Next and previous exist for the active group in all files, the active group in the current file, and all groups in the current file. They are separate commands and not a mode, and they wrap around.
+- **Hiding icons is only visual** and never affects navigation or other commands. It exists because an icon keeps VS Code from placing a breakpoint by mouse click.
+- If there is nowhere to go, a status bar message says so. If the next bookmark turns out to be dormant, the following one is used.
+- Next and previous open the preview tab, and choosing from the list a permanent one.
+- Previewing in the list changes no bookmark, unless the file has to be checked.
+
+## Folders
+
+- A bookmark belongs to the [outermost open folder](adr/0009-outermost-folder-owns-the-bookmark.md). Folders are recognised by location, and have random ids.
+- Folder names are shown only if several are open, with the parent added if two are equal.
+- **Missing folder:** its bookmarks are kept out of sight until the user moves them to another folder, exports and deletes them, or deletes them. Closing the question asks again at the next start.
+- **Carry-over copy** ([ADR 0003](adr/0003-carry-over-copy-in-global-storage.md)): bookmarks can be added before the question is answered. They are saved normally, and the copy is merged into them.
+
+## Storage
+
+Version 1 of the format, in the extension's private folder:
+
+`bookmarks.json`
+```json
+{
+  "format": "labeled-bookmarks",
+  "version": 1,
+  "savedAt": "2026-12-30T16:00:00Z",
+  "folders": [{ "id": "f1", "name": "my-project", "uri": "file:///..." }],
+  "groups": [{ "id": "g1", "name": "default", "color": "00ddddff", "shape": "bookmark", "unicodeMarker": "" }],
+  "bookmarks": [{
+    "id": "b1", "group": "g1", "folder": "f1", "path": "src/main.ts", "line": 41, "column": 4,
+    "label": "save", "lineText": "public saveState() {", "state": "placed"
+  }]
+}
+```
+
+`tracking.json`
+```json
+{
+  "format": "labeled-bookmarks-tracking",
+  "version": 1,
+  "files": [{
+    "folder": "f1", "path": "src/main.ts", "contentId": "...",
+    "versions": [{ "id": 1, "blob": "4f1acfe...", "commit": "f92c9a8...", "path": "src/main.ts" }],
+    "placements": [{ "bookmark": "b1", "version": 1, "line": 41, "confirmed": true }]
+  }]
+}
+```
+
+- Lines and columns count from 0. `state` is `placed` or `dormant`, and an uncertain bookmark also has `"uncertain": true`.
+- `"line": null` in a placement means that the line is absent in that version. With `"afterLine": 19, "offset": 2` it is on an uncommitted line, the 2nd after committed line 19.
+- A version without `commit` is the latest saved uncommitted one. There is at most one per file.
+- `contentId` only tells whether the file changed since it was last seen.
+- **Exports** are `bookmarks.json` with the `files` list of `tracking.json`, but without `uri` and `contentId`. The carry-over copy has the `uri`.
+
+**Rules**
+- The user's own actions are saved at once, tracking within a second. The last save in `deactivate()` has to write a file directly, see [vscode-behavior.md](vscode-behavior.md#saving-at-shutdown).
+- A spare copy is written right after each file, so it never has text of deleted bookmarks. Damaged files are set aside, single invalid entries are left out and counted.
+- Data of a newer version is never overwritten.
+- The view settings (active group, the hide switches) are in `workspaceState`.
+- **Changing the format:** raise the version, and go on reading the old one. Exports of any age may turn up.
+
+**Migration from 1.x** runs once, if there is no bookmark file yet. The old keys (`vscLabeledBookmarks.*`) are never changed, so that users can go back. Commands exist to import them again and to delete them. The old line numbers may be wrong, so they are compared with the line text at the first check.
+
+## Import and export
+
+- The preview runs the same code as the import, on a copy of the list, so its numbers can't differ.
+- A single invalid entry rejects the whole file. Limits: 10 MB and 10,000 bookmarks. Only the latest 1000 versions per file are used, so that a bad file can't freeze the editor.
+- An export is checked with the import's code before it is written, as "Export and Delete" relies on it. If it is too large, the placement history is left out.
+- **Folder mapping:** the suggestion is the one under which most of up to 50 sampled files exist. It can point to a subfolder on either side. There is no question if the only open folder with the same name has more than half of them.
+- A bookmark counts as already present if its group has one on the same line with the same label. The owner decided against also recognising known ids (2026-12-30).
+- Files behind links that lead out of the folders are treated like missing ones, and their bookmarks become dormant. The preview doesn't tell the two apart, so that it reveals nothing.
+- With `storeLineText` off, exports have no line text either.
+- The save dialog starts in the home folder, so that exports aren't committed by accident.
+- Exports also serve to copy bookmarks between git worktrees, so there is no separate command for it.
+
+## Icons
+
+- All shapes are in `src/core/icons.ts` and drawn as SVG in `data:` URIs. Only the status bar needs a font, made from the same shapes.
+- **Uncertain:** a disc with "?" in `#0078D4`, in every theme, as an extension can't read the theme's colors.
+- **Stacked:** always two shapes, the active group's in front. If the back one is of an inactive group, it is less faded than elsewhere. Only visible bookmarks count.
+- **Status bar:** one item in the text color. Showing the icon in the group's color needs a second item, and the gap between the two looked strange.
+
+## Shortcuts
+
+- The prefix is `shift+alt+b`. The one of 1.x, `ctrl+alt+b`, toggles the Secondary Side Bar on Linux and Windows.
+- These clash with VS Code 1.151, and were kept: `ctrl+alt+m` and `ctrl+alt+l` with agent commands on Linux and Windows, `ctrl+alt+j` with a notebook command and `ctrl+alt+n` with a list command on macOS. An extension's shortcut wins if the conditions are the same.
+- `ctrl+shift+alt+j` is also a notebook command on macOS.
+- The shortcut of the removed "clear failed jump flags" (prefix, `f`) should not get a command that deletes something.
+- If the prefix ever has to be a setting: `when` conditions can read settings, so each shortcut could be listed once per offered prefix.
+
+## Security and privacy
+
+An import can come from anyone, and saved data can be changed by any program of the user. A program that can do that can usually read the user's files already, so imports are the bigger risk.
+
+- **Paths** are relative. Absolute paths, `..`, drive letters and backslashes are rejected, and links are resolved before reading. On Windows, opening `\\server\share` can send the user's login hash to that server.
+- **Git ids** are checked before use, as `--output=<file>` in their place makes `git diff` write to any file. A blob id can also name deleted secrets, so text from git is only compared, and never shown or saved.
+- **Git** can run other programs because of a repository's own settings, so it is used only in trusted workspaces, without external diff tools. It is found through the git extension only, as a search could find a `git.exe` in the project.
+- **Untrusted workspaces** can't change the settings `storeLineText` and `useGit`.
+- **Line text** may contain secrets, and is cut to 200 characters. Turning it off removes what was saved. It is still kept in memory, for cut and paste.
+- **Labels and hover texts** are plain text. In Markdown, an imported label could run commands or load pictures.
+- **Colors and characters** are checked before they get into SVG.
+
+## Rejected
+
+- Groups or bookmarks tied to branches. The placement history alone takes care of branches.
+- Keeping the old text of files in memory, or hashes of all lines, see [ADR 0004](adr/0004-translate-every-change-into-line-edits.md).
+- A file watcher.
+- A bookmark file inside the project, see [ADR 0002](adr/0002-bookmarks-belong-to-the-workspace.md).
+- Special single-letter labels, and letters on icons, both of 1.x.
+- Automated tests and releases on GitHub.
+
+## Known limits
+
+- Importing an export again after its bookmarks have moved adds them a second time.
+- A deleted bookmark can come back when an older copy of its line is pasted.
+- Bookmarks that became dormant or uncertain without git aren't searched again when git becomes available, but with the next change of their file.
+- Without git, a removed line that comes back while the file is closed isn't recognised.
+- The tree view can show old line numbers for files that are not open, until the next check.
+
+## Ideas for later
+
+- Let the column of a bookmark follow typing.
+- "Move Bookmark to Cursor" as an editor action, choosing the bookmark from a list with the uncertain and dormant ones at the top.
