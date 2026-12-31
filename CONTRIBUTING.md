@@ -92,7 +92,7 @@ The extension's name and publisher must never change, as VS Code keeps the bookm
 
 - [ ] Try by hand: export and import with the system's file dialogs, saving an untitled workspace, remote windows, and Windows and macOS if possible. Riskiest on Windows are paths, line endings, finding git, and `ctrl+alt` shortcuts.
 - [ ] Publish 1.99.x as a pre-release, and wait about two weeks without serious problems.
-- [ ] Push to GitHub, and look at the first test run on Windows and macOS. The pictures in the README are loaded from there, so the marketplace shows the old ones until then.
+- [x] Push to GitHub, and look at the first test run on Windows and macOS. The pictures in the README are loaded from there, so the marketplace shows the old ones until then.
 - [ ] Set the date in the changelog.
 
 Upgrading from 1.1.11 to 1.99.0 was tried on Linux, and took over bookmarks, labels, groups and the active group.
