@@ -6,7 +6,7 @@ import { SavedText } from '../storage/storage';
 import { confirm } from './dialogs';
 import { Exporter } from './exporter';
 import { chooseSubfolder } from './folder_picker';
-import { countText } from './presentation';
+import { countText, escapeLinks } from './presentation';
 import { Settings } from './settings';
 
 // What the user is told or asked about the saved bookmarks. Closing a question without an answer
@@ -151,7 +151,7 @@ export class Prompts {
         let exportAndDelete = 'Export and Delete…';
         let remove = 'Delete';
         let answer = await vscode.window.showWarningMessage(
-            `The folder "${name}" is no longer part of the workspace. What should happen to its ${countText(count(), 'bookmark')}?`,
+            `The folder "${escapeLinks(name)}" is no longer part of the workspace. What should happen to its ${countText(count(), 'bookmark')}?`,
             move, exportAndDelete, remove
         );
         if (answer === move) {
@@ -282,7 +282,7 @@ function describeLineTextQuestion(saved: SavedText, workspaceSettings: Settings[
 
 function carryOverQuestion(offers: ReadonlyArray<CarryOverOffer>): string {
     let independent = 'The two sets are independent from then on.';
-    let [{ from, data, name }] = offers;
+    let [{ from, data }] = offers;
     if (offers.length > 1) {
         return 'VS Code switched to a new workspace with separate bookmark storage.'
             + ` Copy the bookmarks of one of these into it: ${quotedNames(offers)}? ${independent}`;
@@ -290,15 +290,16 @@ function carryOverQuestion(offers: ReadonlyArray<CarryOverOffer>): string {
     let count = countText(data.bookmarks.length, 'bookmark');
     return from === 'folder'
         ? 'Adding a folder made VS Code switch to a new workspace with separate bookmark storage.'
-        + ` Copy your ${count} from "${name}" into it? ${independent}`
-        + ` Opening "${name}" alone always shows the original set.`
+        + ` Copy your ${count} from ${quotedNames(offers)} into it? ${independent}`
+        + ` Opening ${quotedNames(offers)} alone always shows the original set.`
         : 'Saving the workspace made VS Code switch to a new workspace with separate bookmark storage.'
         + ` Copy your ${count} into it? The unsaved workspace can't be opened again,`
         + ' so without copying, there is no other way to these bookmarks.';
 }
 
+// For messages.
 function quotedNames(named: ReadonlyArray<{ readonly name: string }>): string {
-    return named.map(({ name }) => `"${name}"`).join(', ');
+    return named.map(({ name }) => `"${escapeLinks(name)}"`).join(', ');
 }
 
 async function pickOffer(offers: ReadonlyArray<CarryOverOffer>): Promise<CarryOverOffer | undefined> {

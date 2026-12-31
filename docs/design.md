@@ -19,13 +19,14 @@ The guiding ideas: bookmarks and their data are never lost silently, simple solu
 - **Toggling looks only at the active group.** Without one of its bookmarks on the line, one is added. With one, it is removed. With several, a popup asks which.
 - **Several cursors** are reduced to a set of lines first, and a selection counts as its first line. If any line has no bookmark, those lines get one and the others are left alone. Only if all have one, all are removed.
 - **Labels:** the same rule decides whether a label is asked for. Once a label was typed, nothing is ever removed: if all lines have a bookmark by then, new ones are added beside them, except where the group has the same label.
+- **While the label is typed or the file is checked,** the file can change. A line that still has its text is used, or else the only line with this text. Otherwise the bookmark is added where the line was, or on the last line, as uncertain and with the text it was meant for. If the file is gone, only a message is shown.
 - **Bookmarks sharing a line** are never merged or dropped, as they can separate again. They can come together by editing, moving between groups, or an import.
 - **Next and previous** stop once per line. Lists show every bookmark.
 - **Order:** folders as in the Explorer, then path, line and column.
 - **The column** is set when adding, and doesn't follow edits.
 - **Groups:** names are unique and case-sensitive, with at most 40 characters. There is always at least one. Deleting the active one activates the first of the rest.
 - **No undo** for bookmark operations. Deleting several at once asks first. Ticking them in a popup counts as the answer.
-- **What can be bookmarked:** text files inside an open folder, remote and virtual ones included. Not notebook cells, unsaved new files, the old side of a diff, or files behind a link that leads out of the folders.
+- **What can be bookmarked:** text files inside an open folder, remote and virtual ones included. Not notebook cells, unsaved new files, the old side of a diff, or files behind a link that leads out of the folders. That is checked each time a bookmark is added or moved, as a file can be replaced by a link. Removing is always possible.
 
 ## Following lines
 
@@ -52,7 +53,7 @@ All changes become [line edits](adr/0004-translate-every-change-into-line-edits.
 - Renames are followed between commits, within the same open folder.
 
 **Uncertain and dormant** ([ADR 0006](adr/0006-keep-dormant-bookmarks.md))
-- An uncertain bookmark works like any other: being uncertain is only a signal that it needs the user. Deleting its line deletes it, and cutting and pasting takes it along, still uncertain. It becomes certain by "Confirm Position", by moving it, or when a later check finds the line exactly. Jumping to it isn't enough.
+- An uncertain bookmark works like any other: being uncertain is only a signal that it needs the user. Deleting its line deletes it, and cutting and pasting takes it along, still uncertain. It becomes certain by "Confirm Position", by moving it, or when a later check finds the line exactly. Jumping to it isn't enough. If the check before confirming moves it and it is still uncertain, it isn't confirmed: the new line is shown, with a message, as the user has only seen the earlier one.
 - It keeps the text of the line it lost, so that a later search can find it. The present line text is used for everything else: lists, cut and paste, blank lines and undo. It is only kept in memory, and filled in by each edit and file check. Until the first check it is unknown, and lists show none.
 - Dormant bookmarks are skipped by navigation and not counted. Deleting their group deletes them.
 - "Move Bookmark to Cursor" deletes the placement history of a certain bookmark, as that is about the earlier line, but keeps that of an uncertain or dormant one.
@@ -62,6 +63,7 @@ All changes become [line edits](adr/0004-translate-every-change-into-line-edits.
 - Next and previous exist for the active group in all files, the active group in the current file, and all groups in the current file. They are separate commands and not a mode, and they wrap around.
 - **Hiding icons is only visual** and never affects navigation or other commands. It exists because an icon keeps VS Code from placing a breakpoint by mouse click.
 - If there is nowhere to go, a status bar message says so. If the next bookmark turns out to be dormant, the following one is used.
+- Files that can't be opened are skipped and named in one message, for at most one full round.
 - Next and previous open the preview tab, and choosing from the list a permanent one.
 - Previewing in the list changes no bookmark, unless the file has to be checked.
 
@@ -167,6 +169,7 @@ An import can come from anyone, and saved data can be changed by any program of 
 - **Untrusted workspaces** can't change the settings `storeLineText` and `useGit`.
 - **Line text** may contain secrets, and is cut to 200 characters. After turning it off, the user is asked whether to delete [what was saved](#storage). It is still kept in memory, for cut and paste.
 - **Labels and hover texts** are plain text. In Markdown, an imported label could run commands or load pictures.
+- **Names in notifications:** VS Code turns `[text](command:…)` in them into a link that runs the command, so each name goes through `escapeLinks`. Modal dialogs show it as text.
 - **Colors and characters** are checked before they get into SVG.
 
 ## Rejected
@@ -191,6 +194,7 @@ Entries marked "(owner)" were decided by the owner. Don't change them without as
 **Could be improved**
 - One undo that takes back several edits may not bring back a bookmark that one of them deleted.
 - Moving several selected lines past a blank line deletes the bookmark of the blank line. A formatter that removes one blank line and adds another can send the same edits.
+- Closing the bookmark list after starting in a diff shows the plain file instead of the diff.
 - Without git, a removed line that comes back while the file is closed isn't recognised.
 - Bookmarks that became dormant or uncertain without git aren't searched again when git becomes available, but with the next change of their file.
 

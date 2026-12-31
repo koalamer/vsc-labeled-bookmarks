@@ -98,6 +98,7 @@ Checked with git 2.53:
 - One decoration type can have a different label for each range (`renderOptions`). Two decoration types on a line show only one gutter icon, but both labels.
 - **Breakpoints:** a click on a gutter icon does nothing. F9 works there, and the right-click menu offers "Add Breakpoint".
 - **Popup icons** are about 16 pixels wide, so a small "?" is unreadable without a disc behind it.
+- **Notifications** turn `[text](target)` into a link if the target begins with `command:`, `file:`, `http://` or `https://`. Read in the source of 1.97.0 and 1.151.1 (`linkedText`), not tried.
 - **Status bar:** icons only from a font (`contributes.icons`), and one color per item.
 - **The Activity Bar** shows an SVG in the theme's color. The built-in icons have lines of 1.5 pixels at 24 pixels.
 - Extensions can't read a theme's colors, only its kind, and `ThemeColor` doesn't work inside an SVG.

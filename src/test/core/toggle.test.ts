@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import { distinctNames } from '../../core/locations';
 import { findNearest } from '../../core/navigation';
-import { linesForLabel, parseLabelInput, planToggle, suggestLabel } from '../../core/toggle';
+import { findAgain, linesForLabel, parseLabelInput, planToggle, suggestLabel } from '../../core/toggle';
 import { add, file, makeList } from './helpers';
 
 suite('Toggling', () => {
@@ -49,6 +49,21 @@ suite('Adding with a label', () => {
     });
 });
 
+suite('Finding a line again', () => {
+    test('by its text, if there is only one with it', () => {
+        let find = (line: number, text: string, ...lines: Array<string>) => {
+            let found = findAgain({ line, text }, { lineCount: lines.length, lineAt: i => lines[i] });
+            return found.line + (found.uncertain ? '?' : '');
+        };
+        assert.strictEqual(find(1, 'x', 'x', '  x', 'x'), '1');
+        assert.strictEqual(find(1, 'x', 'a', 'b', ' x'), '2');
+        assert.strictEqual(find(1, 'x', 'x', 'b', 'x'), '1?');
+        assert.strictEqual(find(1, 'x', 'a', 'b'), '1?');
+        assert.strictEqual(find(4, 'x', 'a', 'b'), '1?');
+        assert.strictEqual(find(4, 'x', ''), '0?');
+    });
+});
+
 suite('Label input', () => {
     test('label and group', () => {
         assert.deepStrictEqual(parseLabelInput(' a b '), { label: 'a b', group: '' });
@@ -60,6 +75,11 @@ suite('Label input', () => {
     test('a suggested label gives the selected text', () => {
         let suggested = suggestLabel('  @@x \t @@@  y\nsecond line');
         assert.deepStrictEqual(parseLabelInput(suggested), { label: '@@x @@@ y', group: '' });
+    });
+
+    test('a group can be added to a suggested label that ends in "@"', () => {
+        assert.deepStrictEqual(parseLabelInput(suggestLabel('x@') + '@@g'), { label: 'x@', group: 'g' });
+        assert.deepStrictEqual(parseLabelInput(suggestLabel('x@@') + '@@g'), { label: 'x@@', group: 'g' });
     });
 });
 

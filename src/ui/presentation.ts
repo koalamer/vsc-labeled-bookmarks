@@ -31,6 +31,12 @@ export function escapeIcons(text: string): string {
     return text.replace(/\$\([a-z0-9~-]+\)/gi, '\\$&');
 }
 
+// Notifications turn "[text](command:...)" into a link that runs the command, and names can contain that. An invisible
+// character prevents it. Needed for every name in a message, but not in modal dialogs, which show it as it is.
+export function escapeLinks(text: string): string {
+    return text.replace(/\](?=\()/g, ']\u200b');
+}
+
 export function countText(count: number, singular: string, plural: string = singular + 's'): string {
     return `${count} ${count === 1 ? singular : plural}`;
 }

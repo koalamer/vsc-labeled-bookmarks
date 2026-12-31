@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { BookmarkList } from '../core/bookmark_list';
 import { ChangeTracker } from '../core/change_tracker';
 import { Bookmark, FileRef, Group, maxGroupNameLength, normalizeLineText } from '../core/model';
-import { linesForLabel, parseLabelInput, planToggle, suggestLabel, TogglePlan } from '../core/toggle';
+import { findAgain, linesForLabel, parseLabelInput, planToggle, suggestLabel, TogglePlan } from '../core/toggle';
 import { EditEvents } from '../edit_events';
 import { FileChecks } from '../file_checks';
 import { deleteOldData, hasOldData, readOldData } from '../open_workspace';
@@ -13,7 +13,7 @@ import { Exporter } from './exporter';
 import { Importer } from './importer';
 import { Navigator } from './navigator';
 import { Pickers } from './pickers';
-import { countText, pathText } from './presentation';
+import { countText, escapeLinks, pathText } from './presentation';
 import { Settings } from './settings';
 import { BookmarkTreeView, bookmarksBelow, TreeNode } from './tree_view';
 import { ViewState } from './view_state';
@@ -40,6 +40,16 @@ interface CursorLine {
     readonly line: number;
     readonly column: number;
     readonly text: string;
+    // only if the line wasn't found again after the file changed
+    readonly presentText?: string;
+    readonly uncertain?: boolean;
+}
+
+interface CursorPlace {
+    readonly document: vscode.TextDocument;
+    readonly file: FileRef;
+    readonly lines: ReadonlyArray<CursorLine>; // each once, that of the main cursor first
+    readonly selectedText: string;
 }
 
 // What the commands and the items of the tree view do.
@@ -108,24 +118,39 @@ export class Commands {
 
     private async toggleBookmark() {
         let { list } = this.services;
-        let place = await this.getCursorLines();
+        let place = this.getCursorLines();
         if (place === undefined) {
             return;
         }
-        let plan = planToggle(list, place.file, place.lines.map(({ line }) => line), list.activeGroup.id);
-        await this.runToggle(plan, place.file, place.lines, list.activeGroup);
+        let { document, file, lines } = place;
+        let makePlan = () => planToggle(list, file, lines.map(({ line }) => line), list.activeGroup.id);
+        let plan = makePlan();
+        if (plan.action === 'add') {
+            if (!await this.canAdd(file)) {
+                return;
+            }
+            lines = findLines(document, lines);
+            plan = makePlan();
+            // the bookmarks can be on other lines than the user meant
+            if (plan.action !== 'add' && lines.some(({ uncertain }) => uncertain)) {
+                return;
+            }
+        }
+        await this.runToggle(plan, file, lines, list.activeGroup);
     }
 
     private async toggleLabeledBookmark() {
         let { list, settings } = this.services;
-        let place = await this.getCursorLines();
+        let place = this.getCursorLines();
         if (place === undefined) {
             return;
         }
-        let lineNumbers = place.lines.map(({ line }) => line);
-        let plan = planToggle(list, place.file, lineNumbers, list.activeGroup.id);
+        let plan = planToggle(list, place.file, place.lines.map(({ line }) => line), list.activeGroup.id);
         if (plan.action !== 'add') {
             await this.runToggle(plan, place.file, place.lines, list.activeGroup);
+            return;
+        }
+        if (!await this.canAdd(place.file)) {
             return;
         }
 
@@ -142,7 +167,14 @@ export class Commands {
         if (label === '' && groupName === '') {
             return;
         }
-        let { file, lines } = place;
+        let present = label === '' ? place : await this.findLinesAgain(place);
+        if (present === undefined) {
+            void vscode.window.showWarningMessage(
+                `${escapeLinks(pathText(list, place.file))} is not available any more, so no bookmark was added.`
+            );
+            return;
+        }
+        let { file, lines } = present;
         list.change('user', () => {
             if (groupName !== '') {
                 list.setActiveGroup(
@@ -152,11 +184,11 @@ export class Commands {
             if (label === '') {
                 return;
             }
-            let free = linesForLabel(list, file, lineNumbers, list.activeGroup.id, label);
+            let free = linesForLabel(list, file, lines.map(({ line }) => line), list.activeGroup.id, label);
             this.addBookmarks(file, lines.filter(({ line }) => free.includes(line)), list.activeGroup, label);
             if (free.length === 0) {
                 void vscode.window.showInformationMessage(
-                    `Group "${list.activeGroup.name}" already has a bookmark with this label here.`
+                    `Group "${escapeLinks(list.activeGroup.name)}" already has a bookmark with this label here.`
                 );
             }
         });
@@ -165,10 +197,37 @@ export class Commands {
     private addBookmarks(file: FileRef, lines: ReadonlyArray<CursorLine>, group: Group, label: string | undefined) {
         let { list } = this.services;
         list.change('user', () => {
-            for (let { line, column, text } of lines) {
-                list.addBookmark({ ...file, group: group.id, line, column, label, lineText: text });
+            for (let { line, column, text, presentText, uncertain } of lines) {
+                list.addBookmark({
+                    ...file, group: group.id, line, column, label, lineText: text, presentLineText: presentText, uncertain
+                });
             }
         });
+    }
+
+    // After a popup, as the file can have changed in the meantime. Undefined if it is gone.
+    private async findLinesAgain({ document, lines }: CursorPlace): Promise<Pick<CursorPlace, 'file' | 'lines'> | undefined> {
+        let { folders, edits } = this.services;
+        let locate = () => folders.locate(document.uri);
+        let file = locate();
+        let check = file === undefined ? 'missing' : await folders.checkFile(file);
+        if (check === 'missing' || check === 'outside' || document.isClosed && check !== 'ok') {
+            return undefined;
+        }
+        let present = document;
+        if (document.isClosed) {
+            try {
+                present = await vscode.workspace.openTextDocument(document.uri);
+            } catch {
+                return undefined;
+            }
+        }
+        edits.flush();
+        file = locate(); // the folders can have changed too
+        if (file === undefined) {
+            return undefined;
+        }
+        return { file, lines: findLines(present, lines) };
     }
 
     private async runToggle(
@@ -192,11 +251,9 @@ export class Commands {
         }
     }
 
-    // The lines of all cursors, each once. Shows a message if the file can't have bookmarks.
-    private async getCursorLines(): Promise<
-        { file: FileRef, lines: ReadonlyArray<CursorLine>, selectedText: string } | undefined
-    > {
-        let { list, folders } = this.services;
+    // The lines of all cursors. Shows a message if the file can't have bookmarks. Before a bookmark is put into it,
+    // canAdd has to be asked too.
+    private getCursorLines(): CursorPlace | undefined {
         let editor = vscode.window.activeTextEditor;
         if (editor === undefined) {
             void vscode.window.showInformationMessage('Open a text file to add bookmarks.');
@@ -204,28 +261,31 @@ export class Commands {
         }
 
         let { document, selection } = editor;
-        // before anything is awaited, as the cursor can move
         let lines = new Map<number, CursorLine>();
         for (let { start: { line, character } } of editor.selections) {
             if (!lines.has(line)) {
                 lines.set(line, { line, column: character, text: normalizeLineText(document.lineAt(line).text) });
             }
         }
-        let selectedText = document.getText(selection);
-
-        let file = folders.locate(document.uri);
+        let file = this.services.folders.locate(document.uri);
         if (file === undefined) {
             void vscode.window.showInformationMessage(refusal(document));
             return undefined;
         }
-        // existing bookmarks can always be removed
-        if (list.inFile(file).length === 0 && await folders.checkFile(file) === 'outside') {
+        return { document, file, lines: [...lines.values()], selectedText: document.getText(selection) };
+    }
+
+    // Shows a message if not. Bookmarks that are there already can always be removed.
+    private async canAdd(file: FileRef): Promise<boolean> {
+        let { folders, edits } = this.services;
+        let isOutside = await folders.checkFile(file) === 'outside';
+        if (isOutside) {
             void vscode.window.showInformationMessage(
                 'This file is a link that leads out of the open folders. To bookmark it, open the folder it is in.'
             );
-            return undefined;
         }
-        return { file, lines: [...lines.values()], selectedText };
+        edits.flush();
+        return !isOutside;
     }
 
     private async navigateToBookmark(ofAnyGroup: boolean) {
@@ -289,35 +349,50 @@ export class Commands {
         }
     }
 
-    private async moveToCursor({ id, state, uncertain }: Bookmark) {
+    private async moveToCursor({ id }: Bookmark) {
         let { list } = this.services;
-        let place = await this.getCursorLines();
-        let editor = vscode.window.activeTextEditor;
-        if (place === undefined || editor === undefined || list.getBookmark(id) === undefined) {
+        let place = this.getCursorLines();
+        if (place === undefined || !await this.canAdd(place.file)) {
             return;
         }
-        // the first one is that of the main cursor
-        let [{ line, column, text }] = place.lines;
+        let bookmark = list.getBookmark(id);
+        if (bookmark === undefined) {
+            return;
+        }
+        let { state, uncertain } = bookmark;
+        let [{ line, column, text, presentText, uncertain: isUnsure = false }] = findLines(place.document, place.lines);
         list.change('user', () => {
             // unless this corrects a position that was lost, it is about another line from now on
             if (state === 'placed' && !uncertain) {
                 list.forgetPlacements([id]);
             }
-            list.setPosition(id, { ...place.file, line, column, lineText: text, state: 'placed', uncertain: false });
+            list.setPosition(id, {
+                ...place.file, line, column, lineText: text, presentLineText: presentText, state: 'placed', uncertain: isUnsure
+            });
         });
     }
 
     private async confirmPosition(bookmark: Bookmark) {
-        let { list, folders, checks } = this.services;
+        let { list, folders, checks, edits, navigator } = this.services;
         let uri = folders.getUri(bookmark);
         if (uri === undefined || await folders.checkFile(bookmark) !== 'ok') {
-            void vscode.window.showWarningMessage(`${pathText(list, bookmark)} is not available.`);
+            void vscode.window.showWarningMessage(`${escapeLinks(pathText(list, bookmark))} is not available.`);
             return;
         }
         let document = await vscode.workspace.openTextDocument(uri);
         await checks.check(bookmark);
-        let { line, state } = list.getBookmark(bookmark.id) ?? {};
+        edits.flush();
+        let { line, state, uncertain } = list.getBookmark(bookmark.id) ?? {};
         if (line === undefined || state !== 'placed') {
+            return;
+        }
+        // the user has confirmed another line than the one it is on now
+        if (uncertain && line !== bookmark.line) {
+            if (await navigator.goTo(bookmark.id, { preview: true })) {
+                void vscode.window.showInformationMessage(
+                    'The file has changed, so the bookmark is on another line now. If this is the right one, confirm its position again.'
+                );
+            }
             return;
         }
         if (line >= document.lineCount) {
@@ -536,4 +611,19 @@ function refusal({ uri, isUntitled }: vscode.TextDocument): string {
     return isOpenScheme || uri.scheme === 'file'
         ? 'Only files inside an open folder can be bookmarked. To bookmark this file, open the folder it is in.'
         : 'This is not a file of an open folder, so it can\'t be bookmarked.';
+}
+
+// Where lines are now, as their file can have changed while something was awaited.
+function findLines(document: vscode.TextDocument, lines: ReadonlyArray<CursorLine>): ReadonlyArray<CursorLine> {
+    let textAt = (line: number) => document.lineAt(line).text;
+    let found = new Map<string, CursorLine>();
+    for (let { column, ...before } of lines) {
+        let { line, uncertain } = findAgain(before, { lineCount: document.lineCount, lineAt: textAt });
+        let key = `${line} ${before.text}`;
+        if (!found.has(key)) { // two lines with the same text can have become one
+            let presentText = uncertain ? normalizeLineText(textAt(line)) : undefined;
+            found.set(key, { line, column, text: before.text, presentText, uncertain });
+        }
+    }
+    return [...found.values()];
 }

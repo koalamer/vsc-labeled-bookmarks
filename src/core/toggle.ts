@@ -1,5 +1,6 @@
 import { BookmarkList, cleanLabel } from './bookmark_list';
-import { Bookmark, cleanText, FileRef } from './model';
+import { findLine, TextLines } from './line_edits';
+import { Bookmark, cleanText, FileRef, normalizeLineText } from './model';
 
 export type TogglePlan =
     | { readonly action: 'add', readonly lines: ReadonlyArray<number> }
@@ -36,6 +37,19 @@ export function linesForLabel(
     return all.filter(line => !taken.includes(line)).sort((a, b) => a - b);
 }
 
+// Where a line is after its file may have changed. If its text isn't there any more, or in several other places,
+// the line stays where it was as uncertain.
+export function findAgain(
+    { line, text }: { readonly line: number, readonly text: string }, lines: TextLines
+): { readonly line: number, readonly uncertain: boolean } {
+    if (line < lines.lineCount && normalizeLineText(lines.lineAt(line)) === text) {
+        return { line, uncertain: false };
+    }
+    let found = findLine(lines, text, line);
+    return found?.isOnlyMatch
+        ? { line: found.line, uncertain: false } : { line: Math.min(line, lines.lineCount - 1), uncertain: true };
+}
+
 export interface LabelInput {
     readonly label: string;
     readonly group: string; // both are empty if not given
@@ -51,8 +65,8 @@ export function parseLabelInput(input: string): LabelInput {
 }
 
 // The label offered for a selected text: its first line. An invisible character keeps "@@" in it
-// from being taken for the separator.
+// from being taken for the separator, also if "@@group" is added after it.
 export function suggestLabel(selectedText: string): string {
     let [firstLine] = selectedText.trim().split(/[\r\n]/);
-    return cleanText(firstLine).replace(/\s+/g, ' ').trim().replace(/@(?=@)/g, '@\u200b');
+    return cleanText(firstLine).replace(/\s+/g, ' ').trim().replace(/@(?=@|$)/g, '@\u200b');
 }

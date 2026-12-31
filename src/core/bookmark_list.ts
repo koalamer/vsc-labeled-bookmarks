@@ -28,7 +28,8 @@ export interface ListChange {
     readonly forgotten: ReadonlySet<string>; // keys of files to be checked again, even if they look unchanged
 }
 
-export type NewBookmark = Pick<Bookmark, 'group' | 'folder' | 'path' | 'line' | 'column' | 'label' | 'lineText'>;
+export type NewBookmark = Pick<Bookmark, 'group' | 'folder' | 'path' | 'line' | 'column' | 'label' | 'lineText'>
+    & Partial<Pick<Bookmark, 'presentLineText' | 'uncertain'>>;
 export type PositionChange = Partial<Pick<
     Bookmark, 'folder' | 'path' | 'line' | 'column' | 'lineText' | 'presentLineText' | 'state' | 'uncertain'
 >>;
@@ -307,7 +308,9 @@ export class BookmarkList {
     }
 
     public addBookmark(bookmark: NewBookmark): Bookmark {
-        let added: Bookmark = { ...bookmark, id: newId(), label: cleanLabel(bookmark.label), state: 'placed', uncertain: false };
+        let added: Bookmark = {
+            ...bookmark, id: newId(), label: cleanLabel(bookmark.label), state: 'placed', uncertain: bookmark.uncertain ?? false
+        };
         this.restoreBookmark(added);
         return added;
     }
