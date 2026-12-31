@@ -172,7 +172,9 @@ export class FileChecks {
         if (this.isClosed) {
             return;
         }
-        if (renamed !== undefined && await this.folders.checkFile(renamed) === 'ok') {
+        let isRenamed = renamed !== undefined && await this.folders.checkFile(renamed) === 'ok';
+        this.flush(); // a change that is held back would bring the bookmarks back
+        if (renamed !== undefined && isRenamed) {
             this.tracker.pathRenamed(file, renamed);
             await this.check(renamed);
         } else {

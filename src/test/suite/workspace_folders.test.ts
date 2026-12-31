@@ -68,7 +68,7 @@ suite('Workspace folders', function () {
 	}
 
 	function startPrompts() {
-		let settings = { values: { storeLineText: true }, onDidChange: () => ({ dispose: () => { } }) };
+		let settings = { values: { storeLineText: true, unfitMarkers: [] }, onDidChange: () => ({ dispose: () => { } }) };
 		let prompts = new Prompts({
 			list, folders, damaged: 'no', skipped: 0, carryOver: [], ownCopies: [],
 			storage: { startSavingLineText: async () => { } },

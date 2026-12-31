@@ -113,6 +113,7 @@ suite('Files changed by other programs', function () {
 
 	// As when it is deleted in VS Code.
 	function deleteFile() {
+		edits.flush();
 		tracker.pathDeleted(ref());
 		fs.unlinkSync(path.join(directory, 'a.txt'));
 	}
@@ -468,6 +469,29 @@ suite('Files changed by other programs', function () {
 		write(changed);
 		await checks.checkAll();
 		assert.strictEqual(state(), 'L10:10');
+	});
+
+	test('a file that is found missing while an outside change is held back', async () => {
+		close();
+		connect({ folders: [], groups: [], bookmarks: [] }, { getGit: async () => undefined });
+		write(text());
+		let { document } = await open();
+		add(10);
+		await untilRecorded();
+		let changed = new Promise<void>(resolve => {
+			let subscription = vscode.workspace.onDidChangeTextDocument(event => {
+				if (event.document === document && event.contentChanges.length > 0) {
+					subscription.dispose();
+					resolve();
+				}
+			});
+		});
+		write(text([9, 'x']));
+		await changed;
+		fs.unlinkSync(path.join(directory, 'a.txt'));
+		await checks.fileIsMissing(ref());
+		await sleep(1000);
+		assert.strictEqual(state(), 'L10:10z');
 	});
 
 	test('a bookmark added or moved during a check is recorded', async () => {
