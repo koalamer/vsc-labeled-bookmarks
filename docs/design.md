@@ -34,7 +34,7 @@ All changes become [line edits](adr/0004-translate-every-change-into-line-edits.
 
 **Typing**
 - A line goes where the first remaining visible piece of its text goes. A bookmark is only deleted if the whole text of its line is.
-- **Blank lines** have no such piece. Pressing Enter in one keeps the bookmark where it is, and a line pasted above pushes it down. "Move Line Up" and "Move Line Down" are recognised by the exact edits VS Code sends: a line is removed on one side of the selected lines, and inserted on the other. Only then does a bookmark follow a blank line.
+- **Blank lines** have no such piece. Pressing Enter in one keeps the bookmark where it is, and a line pasted above pushes it down. "Move Line Up" and "Move Line Down" are recognised by the exact edits VS Code sends: a line is removed on one side of the selected lines, and inserted on the other. Only then does a bookmark follow a blank line. If several lines were moved past it, the bookmark becomes uncertain, as a formatter that removes one blank line and adds another can send the same edits (owner).
 - A block that is replaced in one edit (formatter, refactoring, AI assistant) is searched for the line text. If it isn't there, the bookmark stays at the expected line as uncertain. An edit within one line only updates the line text.
 - **Undo and redo** put bookmarks back as they were. VS Code doesn't say which edits an undo takes back, so the bookmarks of a file are remembered before each edit (500 states), and the latest state that fits the file is used. What the user has changed since, such as labels, is kept.
 - **Cut and paste:** the first insertion that matches a deleted block brings its bookmarks back, also in another file. VS Code doesn't give the deleted text, so a block is recognised by its number of lines and the present line texts of its bookmarks, ignoring indentation. The latest 100 blocks are remembered. Blocks in which all bookmarked lines are blank don't count, as pressing Enter could match them.
@@ -123,7 +123,7 @@ Version 1 of the format, in the extension's private folder:
 - Files are written under a temporary name first. On Windows, renaming is tried again for up to a second, as other programs can block a file. Disks that don't support `fsync` are accepted.
 - The user is told that saving failed only if the bookmark or tracking file couldn't be written. Problems with copies are only logged.
 - Data of a newer version is never overwritten.
-- The file names of carry-over copies ignore the case of a folder on Windows and macOS, whatever its disk does. What is found out about a disk can change between two starts, and the copy wouldn't be found any more.
+- The file names of carry-over copies ignore the case of a folder on Windows and macOS, whatever its disk does. What is found out about a disk can change between two starts, and the copy wouldn't be found any more. So if a disk there does tell the case apart, folders such as `Work` and `work` share one copy, and can overwrite each other's (known limit).
 - **Turning off `storeLineText`** may come from another window, from synchronised settings, or from a project's settings. So nothing is removed before the user has answered (owner). The question comes when the setting changes, and at each start if there is still saved text: in the bookmark file, its spare copy, damaged files, the window's own carry-over copies, or the copy for remote windows.
   - Until the answer, and after closing the question, text is saved as before. Otherwise, the next save would remove it. If there is none, nothing is asked, and none is saved.
   - Deleting keeps the bookmarks in unanswered carry-over copies. Damaged files are deleted as a whole, and the question says so.
@@ -199,7 +199,6 @@ Entries marked "(owner)" were decided by the owner. Don't change them without as
 
 **Could be improved**
 - One undo that takes back several edits may not bring back a bookmark that one of them deleted.
-- Moving several selected lines past a blank line deletes the bookmark of the blank line. A formatter that removes one blank line and adds another can send the same edits.
 - Closing the bookmark list after starting in a diff shows the plain file instead of the diff.
 - Without git, a removed line that comes back while the file is closed isn't recognised.
 - Bookmarks that became dormant or uncertain without git aren't searched again when git becomes available, but with the next change of their file.

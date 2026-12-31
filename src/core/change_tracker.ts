@@ -152,6 +152,10 @@ export class ChangeTracker {
                 this.place(bookmark, this.findInBlock(bookmark, result, lines), lines);
                 continue;
             }
+            if (result.kind === 'guessed') {
+                this.place(bookmark, { line: result.line, uncertain: true }, lines);
+                continue;
+            }
             if (edit.touches(bookmark.line)) {
                 this.place(bookmark, { line: result.line, uncertain: bookmark.uncertain }, lines);
             } else {

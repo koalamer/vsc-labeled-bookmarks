@@ -20,6 +20,8 @@ export interface TextChange {
 export type LineResult =
     // the line is still there, at least partly
     | { readonly kind: 'kept', readonly line: number }
+    // a line without text that was probably moved here, but may have been removed
+    | { readonly kind: 'guessed', readonly line: number }
     // the text of the line was deleted
     | { readonly kind: 'removed', readonly change: PlacedChange }
     // the text of the line was replaced by the lines from first to last
@@ -86,7 +88,7 @@ export class LineEdit {
 
         let movedTo = this.followMove(line, wasBlank);
         if (movedTo !== undefined) {
-            return { kind: 'kept', line: movedTo };
+            return movedTo;
         }
 
         let isInline = touching.every(
@@ -130,7 +132,7 @@ export class LineEdit {
     // Where "Move Line Up" or "Move Line Down" took a line that has no text left where it was. VS Code moves
     // the line above or below to the other side of the selected ones, see docs/vscode-behavior.md.
     // Lines with text are recognised in other ways, except when they change places with an empty line.
-    private followMove(line: number, wasBlank: boolean): number | undefined {
+    private followMove(line: number, wasBlank: boolean): LineResult | undefined {
         for (let i = 1; i < this.changes.length; i++) {
             let pair = [this.changes[i - 1], this.changes[i]];
             let filled = pair.find(change => isInsertion(change) && this.isWholeLine(change));
@@ -139,10 +141,10 @@ export class LineEdit {
             if (filled !== undefined && emptied !== undefined
                 && Math.abs(filled.startLine - emptied.startLine) === 1 && filled.text.length === emptied.endColumn) {
                 if (line === filled.startLine) {
-                    return emptied.newStartLine;
+                    return { kind: 'kept', line: emptied.newStartLine };
                 }
                 if (line === emptied.startLine) {
-                    return filled.newStartLine;
+                    return { kind: 'kept', line: filled.newStartLine };
                 }
             }
         }
@@ -150,7 +152,8 @@ export class LineEdit {
             return undefined;
         }
 
-        // the indentation of the selected lines can change too
+        // The indentation of the selected lines can change too. If several lines were moved past the blank one, a formatter
+        // that removes one blank line and adds another can have sent the same.
         let structural = this.changes.filter(isStructural);
         for (let i = 1; i < structural.length; i++) {
             let [first, second] = [structural[i - 1], structural[i]];
@@ -158,20 +161,20 @@ export class LineEdit {
                 && second.text === '' && second.endLine === second.startLine + 1 && this.isAtLineEnd(second)
                 && first.newLines[0].trimStart().length <= second.endColumn;
             if (isDown && line === first.startLine) {
-                return first.newEndLine;
+                return { kind: 'kept', line: first.newEndLine };
             }
             if (isDown && line === second.startLine) {
-                return second.newStartLine;
+                return { kind: 'kept', line: second.newStartLine };
             }
-            if (isDown && line === second.endLine && first.startLine === second.startLine && first.text.trim() === '') {
-                return first.newStartLine;
+            if (isDown && line === second.endLine && first.text.trim() === '') {
+                return { kind: first.startLine === second.startLine ? 'kept' : 'guessed', line: first.newStartLine };
             }
 
             let isUp = first.text === '' && first.startColumn === 0
                 && first.endLine === first.startLine + 1 && first.endColumn === 0
                 && isInsertion(second) && second.newLines.length === 2 && second.newLines[0] === '' && this.isAtLineEnd(second);
-            if (isUp && line === first.startLine && second.startLine === first.endLine && second.text.trim() === '') {
-                return second.newEndLine;
+            if (isUp && line === first.startLine && second.text.trim() === '') {
+                return { kind: second.startLine === first.endLine ? 'kept' : 'guessed', line: second.newEndLine };
             }
         }
         return undefined;

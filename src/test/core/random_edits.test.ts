@@ -107,16 +107,15 @@ function checkMove(random: Random, list: BookmarkList, doc: FakeFile) {
     for (let bookmark of before) {
         let line = bookmark.line;
         if (line === neighbour) {
-            if (isNeighbourBlank && first !== last) {
-                continue; // a known limit
-            }
             line = isDown ? first : last;
         } else if (first <= line && line <= last) {
             line += isDown ? 1 : -1;
         }
         let now = list.getBookmark(bookmark.id);
         assert.strictEqual(now?.line, line, `line ${bookmark.line} after moving ${description}`);
-        assert.strictEqual(now?.uncertain, bookmark.uncertain, `certainty of line ${bookmark.line} after ${description}`);
+        // several lines past a blank one could also be a formatter
+        let isGuess = bookmark.line === neighbour && isNeighbourBlank && first !== last;
+        assert.strictEqual(now?.uncertain, isGuess || bookmark.uncertain, `certainty of line ${bookmark.line} after ${description}`);
     }
 }
 

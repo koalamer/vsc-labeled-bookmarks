@@ -130,6 +130,24 @@ suite('change tracker', () => {
             assert.strictEqual(state(list), '0:0 2:1 1:2');
         });
 
+        test('several lines past a blank one, which could also be a formatter', () => {
+            for (let blank of ['', '  ']) {
+                let { list, doc } = setup(['a', 'b', blank, 'c'], 0, 1, 2, 3);
+                doc.edit(change(0, 0, 0, 0, blank + '\n'), change(1, 1, 2, blank.length, ''));
+                assert.strictEqual(doc.content, blank + '\na\nb\nc');
+                assert.strictEqual(state(list), '2:0? 0:1 1:2 3:3');
+                doc.undo();
+                assert.strictEqual(state(list), '0:0 1:1 2:2 3:3');
+                doc.redo();
+                assert.strictEqual(state(list), '2:0? 0:1 1:2 3:3');
+
+                ({ list, doc } = setup(['a', blank, 'b', 'c'], 0, 1, 2, 3));
+                doc.edit(change(1, 0, 2, 0, ''), change(3, 1, 3, 1, '\n' + blank));
+                assert.strictEqual(doc.content, 'a\nb\nc\n' + blank);
+                assert.strictEqual(state(list), '0:0 2:1 3:2 1:3?');
+            }
+        });
+
         test('an empty line, which swaps the texts of the two lines', () => {
             let { list, doc } = setup(['a', '', 'foo'], 0, 1, 2);
             doc.edit(change(1, 0, 1, 0, 'foo'), change(2, 0, 2, 3, ''));
@@ -143,9 +161,9 @@ suite('change tracker', () => {
             let { list, doc } = setup(['a', '', 'b', 'c'], 1);
             doc.edit(change(0, 0, 0, 0, 'new\n'), change(1, 0, 2, 0, ''));
             assert.strictEqual(state(list), '');
-            // a formatter removes a blank line, and adds one elsewhere
+            // a blank line is removed, and one with text added elsewhere
             ({ list, doc } = setup(['a', '', 'b', 'c', 'd'], 1));
-            doc.edit(change(1, 0, 2, 0, ''), change(3, 1, 3, 1, '\n'));
+            doc.edit(change(1, 0, 2, 0, ''), change(3, 1, 3, 1, '\nx'));
             assert.strictEqual(state(list), '');
             // a text is deleted, and another one is typed in the empty line below
             ({ list, doc } = setup(['a', 'foo', ''], 1, 2));
