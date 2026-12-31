@@ -159,8 +159,11 @@ Version 1 of the format, in the extension's private folder:
 ## Shortcuts
 
 - The prefix is `shift+alt+b`. The one of 1.x, `ctrl+alt+b`, toggles the Secondary Side Bar on Linux and Windows.
-- These clash with VS Code 1.151, and were kept: `ctrl+alt+m` and `ctrl+alt+l` with agent commands on Linux and Windows, `ctrl+alt+j` with a notebook command and `ctrl+alt+n` with a list command on macOS. An extension's shortcut wins if the conditions are the same.
-- `ctrl+shift+alt+j` is also a notebook command on macOS.
+- These clash with defaults of VS Code 1.151, and were kept, as they are in rare places and changing them would bother users of 1.x:
+  - `ctrl+alt+j` and `ctrl+shift+alt+j` on macOS, with joining notebook cells. Ours need the cursor in a text, so VS Code's work while a cell is selected.
+  - `ctrl+alt+n` on macOS, with `list.focusAnyDown`, and on Linux in a browser, with "New File". Ours has no condition, so it wins.
+  - `ctrl+alt+m` and `ctrl+alt+l` on Linux and Windows, with "Compare Models" and "Toggle Details", but only in the separate Agents window.
+- The list comes from the default shortcuts of a running VS Code on Linux, and from the program code for the other systems. Other extensions weren't looked at.
 - The shortcut of the removed "clear failed jump flags" (prefix, `f`) should not get a command that deletes something.
 - If the prefix ever has to be a setting: `when` conditions can read settings, so each shortcut could be listed once per offered prefix.
 

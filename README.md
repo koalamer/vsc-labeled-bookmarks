@@ -115,7 +115,11 @@ Bookmarks belong to the workspace, and groups can contain bookmarks from all of 
 
 ## Known Issues
 
-* Some shortcuts are also used by VS Code. `ctrl+alt+m` and `ctrl+alt+l` belong to features for AI agents on Linux and Windows. On macOS, `ctrl+alt+j` joins notebook cells, and `ctrl+alt+n` moves the focus in lists. If you need those, change either shortcut in the Keyboard Shortcuts editor.
+* Some shortcuts are also default shortcuts of VS Code. If you need those, change either one in the Keyboard Shortcuts editor. At the time of writing, with VS Code 1.151, these are:
+  * `ctrl+alt+j` and `ctrl+shift+alt+j` on macOS: join notebook cells
+  * `ctrl+alt+n` on macOS: move the focus down in lists, as the down arrow does
+  * `ctrl+alt+n` on Linux, if VS Code runs in a browser: new file
+  * `ctrl+alt+m` and `ctrl+alt+l` on Linux and Windows, only in the separate Agents window: compare models, and toggle details
 * On Windows, `ctrl+alt` is the same as `AltGr`, which types special characters on many keyboard layouts. If a shortcut gets in the way, change it in the Keyboard Shortcuts editor.
 * If you delete a line and later paste an older copy of it, its deleted bookmark may come back.
 
