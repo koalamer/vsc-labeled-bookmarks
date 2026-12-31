@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { ChangeTracker } from '../../core/change_tracker';
-import { change, FakeFile, file, numberedLines, otherFile, setup, state } from './helpers';
+import { add, change, FakeFile, file, numberedLines, otherFile, setup, state } from './helpers';
 
 suite('change tracker', () => {
     suite('typing', () => {
@@ -56,6 +56,18 @@ suite('change tracker', () => {
             assert.strictEqual(state(list), '');
         });
 
+        test('a line pasted above a blank line moves its bookmark down', () => {
+            for (let blank of ['', '    ']) {
+                let { list, doc } = setup(['a', blank, 'b'], 1);
+                doc.edit(change(1, 0, 1, 0, 'new\n'));
+                assert.strictEqual(state(list), '1:2');
+                doc.edit(change(2, 0, 2, 0, 'x\ny\n'));
+                assert.strictEqual(state(list), '1:4');
+                doc.edit(change(4, 0, 4, 0, 'typed\nmore'));
+                assert.strictEqual(state(list), '1:4');
+            }
+        });
+
         test('blank lines with an uncertain bookmark work the same', () => {
             let { list, doc } = setup(['a', 'b', 'c'], 1);
             doc.edit(change(1, 0, 2, 0, 'x\n'));
@@ -79,6 +91,66 @@ suite('change tracker', () => {
             let { list, doc } = setup(numberedLines(4), 1, 2);
             doc.edit(change(1, 0, 2, 0, ''), change(2, 2, 2, 2, '\nL1'));
             assert.strictEqual(state(list), '2:1 1:2');
+        });
+    });
+
+    // The edits are those of VS Code's "Move Line Up" and "Move Line Down", see docs/vscode-behavior.md.
+    suite('moving lines around blank ones', () => {
+        test('a blank line', () => {
+            let { list, doc } = setup(['a', '    ', 'b', 'c'], 0, 1, 2);
+            doc.edit(change(1, 0, 1, 0, 'b\n'), change(1, 4, 2, 1, ''));
+            assert.strictEqual(state(list), '0:0 2:1 1:2');
+            doc.undo();
+            assert.strictEqual(state(list), '0:0 1:1 2:2');
+            doc.edit(change(0, 0, 1, 0, ''), change(1, 4, 1, 4, '\na'));
+            assert.strictEqual(state(list), '1:0 0:1 2:2');
+        });
+
+        test('a selection that ends in a blank line', () => {
+            let { list, doc } = setup(['a', 'b', '', 'c', 'd'], 1, 2, 3);
+            doc.edit(change(0, 0, 0, 0, 'c\n'), change(2, 0, 3, 1, ''));
+            assert.strictEqual(state(list), '3:0 1:2 2:3');
+        });
+
+        test('one whose indentation changes', () => {
+            let { list, doc } = setup(['a', '  ', '    c', '}'], 0, 1, 2);
+            doc.edit(
+                change(0, 0, 0, 0, 'c\n'), change(0, 0, 0, 0, '  '), change(1, 0, 1, 2, '    '), change(1, 2, 2, 5, '')
+            );
+            assert.strictEqual(doc.content, 'c\n  a\n    \n}');
+            assert.strictEqual(state(list), '2:0 0:1 1:2');
+        });
+
+        test('a line past a blank one', () => {
+            let { list, doc } = setup(['a', '', 'b'], 0, 1, 2);
+            doc.edit(change(0, 0, 0, 0, '\n'), change(0, 1, 1, 0, ''));
+            assert.strictEqual(state(list), '1:0 0:1 2:2');
+            doc.undo();
+            doc.edit(change(1, 0, 2, 0, ''), change(2, 1, 2, 1, '\n'));
+            assert.strictEqual(state(list), '0:0 2:1 1:2');
+        });
+
+        test('an empty line, which swaps the texts of the two lines', () => {
+            let { list, doc } = setup(['a', '', 'foo'], 0, 1, 2);
+            doc.edit(change(1, 0, 1, 0, 'foo'), change(2, 0, 2, 3, ''));
+            assert.strictEqual(state(list), '0:0 2:1 1:2');
+            doc.edit(change(1, 0, 1, 3, ''), change(2, 0, 2, 0, 'foo'));
+            assert.strictEqual(state(list), '0:0 1:1 2:2');
+        });
+
+        test('other edits are no moves', () => {
+            // two cursors: a line is inserted above, and the blank line is deleted
+            let { list, doc } = setup(['a', '', 'b', 'c'], 1);
+            doc.edit(change(0, 0, 0, 0, 'new\n'), change(1, 0, 2, 0, ''));
+            assert.strictEqual(state(list), '');
+            // a formatter removes a blank line, and adds one elsewhere
+            ({ list, doc } = setup(['a', '', 'b', 'c', 'd'], 1));
+            doc.edit(change(1, 0, 2, 0, ''), change(3, 1, 3, 1, '\n'));
+            assert.strictEqual(state(list), '');
+            // a text is deleted, and another one is typed in the empty line below
+            ({ list, doc } = setup(['a', 'foo', ''], 1, 2));
+            doc.edit(change(1, 0, 1, 3, ''), change(2, 0, 2, 0, 'x'));
+            assert.strictEqual(state(list), '1:1 2:2');
         });
     });
 
@@ -228,6 +300,17 @@ suite('change tracker', () => {
             assert.strictEqual(state(list), '1:0?');
             doc.undo(2);
             assert.strictEqual(state(list), '1:1?');
+        });
+
+        test('a bookmark after the end of the file does not stop it', () => {
+            // the file was changed while it was closed, and wasn't checked yet
+            let { list, doc } = setup(numberedLines(4), 1);
+            add(list, 9);
+            doc.edit(change(1, 0, 2, 0, ''));
+            assert.strictEqual(state(list), '9:8');
+            doc.undo();
+            assert.strictEqual(state(list), '1:1 9:9');
+            assert.strictEqual(list.bookmarks.find(({ line }) => line === 9)?.lineText, 'L9');
         });
 
         test('one undo of several edits', () => {

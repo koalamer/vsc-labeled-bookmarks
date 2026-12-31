@@ -318,10 +318,12 @@ export class ChangeTracker {
                 continue;
             }
             let { folder, path, line, column, state, uncertain, lineText } = bookmark;
+            // a bookmark can be after the end if the file was not checked yet
+            let text = line < lines.lineCount ? normalizeLineText(lines.lineAt(line)) : undefined;
             this.list.setPosition(bookmark.id, {
                 folder, path, line, column, state, uncertain,
-                presentLineText: uncertain && line < lines.lineCount ? normalizeLineText(lines.lineAt(line)) : undefined,
-                lineText: uncertain || state === 'dormant' ? lineText : normalizeLineText(lines.lineAt(line)),
+                presentLineText: uncertain ? text : undefined,
+                lineText: uncertain || state === 'dormant' ? lineText : text ?? lineText,
             });
         }
     }

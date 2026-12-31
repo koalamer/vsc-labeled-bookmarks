@@ -64,7 +64,7 @@ export class LineEdit {
 
     // Whether lines were added, removed or joined anywhere.
     public get isStructural(): boolean {
-        return this.changes.some(change => change.startLine !== change.endLine || change.newLines.length > 1);
+        return this.changes.some(isStructural);
     }
 
     public touches(line: number): boolean {
@@ -84,6 +84,11 @@ export class LineEdit {
             }
         }
 
+        let movedTo = this.followMove(line, wasBlank);
+        if (movedTo !== undefined) {
+            return { kind: 'kept', line: movedTo };
+        }
+
         let isInline = touching.every(
             change => change.startLine === line && change.endLine === line && change.newLines.length === 1
         );
@@ -101,7 +106,9 @@ export class LineEdit {
         if (isLineEndKept && (wasBlank || taking.length === 0)) {
             let first = touching[0];
             if (first.startLine === line) {
-                return { kind: 'kept', line: first.newStartLine };
+                // a line pasted above pushes the blank one down, while an added blank line is like pressing enter
+                let isPushed = isWholeLines(first) && first.text.trim() !== '';
+                return { kind: 'kept', line: isPushed ? first.newEndLine : first.newStartLine };
             }
             if (first.newEndColumn === 0) {
                 return { kind: 'kept', line: first.newEndLine };
@@ -118,6 +125,65 @@ export class LineEdit {
             last: replacing.newEndLine,
             expected: Math.min(replacing.newStartLine + line - replacing.startLine, replacing.newEndLine),
         };
+    }
+
+    // Where "Move Line Up" or "Move Line Down" took a line that has no text left where it was. VS Code moves
+    // the line above or below to the other side of the selected ones, see docs/vscode-behavior.md.
+    // Lines with text are recognised in other ways, except when they change places with an empty line.
+    private followMove(line: number, wasBlank: boolean): number | undefined {
+        for (let i = 1; i < this.changes.length; i++) {
+            let pair = [this.changes[i - 1], this.changes[i]];
+            let filled = pair.find(change => isInsertion(change) && this.isWholeLine(change));
+            let emptied = pair.find(change => change.startLine === change.endLine && change.startColumn === 0
+                && change.endColumn > 0 && change.text === '' && this.isWholeLine(change));
+            if (filled !== undefined && emptied !== undefined
+                && Math.abs(filled.startLine - emptied.startLine) === 1 && filled.text.length === emptied.endColumn) {
+                if (line === filled.startLine) {
+                    return emptied.newStartLine;
+                }
+                if (line === emptied.startLine) {
+                    return filled.newStartLine;
+                }
+            }
+        }
+        if (!wasBlank) {
+            return undefined;
+        }
+
+        // the indentation of the selected lines can change too
+        let structural = this.changes.filter(isStructural);
+        for (let i = 1; i < structural.length; i++) {
+            let [first, second] = [structural[i - 1], structural[i]];
+            let isDown = isWholeLines(first) && first.newLines.length === 2
+                && second.text === '' && second.endLine === second.startLine + 1 && this.isAtLineEnd(second)
+                && first.newLines[0].trimStart().length <= second.endColumn;
+            if (isDown && line === first.startLine) {
+                return first.newEndLine;
+            }
+            if (isDown && line === second.startLine) {
+                return second.newStartLine;
+            }
+            if (isDown && line === second.endLine && first.startLine === second.startLine && first.text.trim() === '') {
+                return first.newStartLine;
+            }
+
+            let isUp = first.text === '' && first.startColumn === 0
+                && first.endLine === first.startLine + 1 && first.endColumn === 0
+                && isInsertion(second) && second.newLines.length === 2 && second.newLines[0] === '' && this.isAtLineEnd(second);
+            if (isUp && line === first.startLine && second.startLine === first.endLine && second.text.trim() === '') {
+                return second.newEndLine;
+            }
+        }
+        return undefined;
+    }
+
+    // Whether the inserted text is all there is on its line, or nothing is left if there is none.
+    private isWholeLine(change: PlacedChange): boolean {
+        return change.newLines.length === 1 && this.after.lineAt(change.newStartLine) === change.text;
+    }
+
+    private isAtLineEnd(change: PlacedChange): boolean {
+        return this.after.lineAt(change.newEndLine).length === change.newEndColumn;
     }
 
     private shift(line: number): number {
@@ -154,6 +220,20 @@ export class LineEdit {
 
         return pieces;
     }
+}
+
+function isStructural(change: PlacedChange): boolean {
+    return change.startLine !== change.endLine || change.newLines.length > 1;
+}
+
+function isInsertion(change: PlacedChange): boolean {
+    return change.startLine === change.endLine && change.startColumn === change.endColumn && change.text !== '';
+}
+
+// Whether lines were inserted above a line, whose text is not touched.
+function isWholeLines(change: PlacedChange): boolean {
+    return isInsertion(change) && change.startColumn === 0
+        && change.newLines.length > 1 && change.newLines[change.newLines.length - 1] === '';
 }
 
 export function splitLines(text: string): Array<string> {

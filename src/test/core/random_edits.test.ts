@@ -1,4 +1,5 @@
 import * as assert from 'assert';
+import { BookmarkList } from '../../core/bookmark_list';
 import { TextChange } from '../../core/line_edits';
 import { Bookmark, getPresentLineText, normalizeLineText } from '../../core/model';
 import { change, FakeFile, setup } from './helpers';
@@ -72,6 +73,53 @@ function randomChanges(random: Random, doc: FakeFile): Array<TextChange> {
     return changes;
 }
 
+// What VS Code sends for "Move Line Up" and "Move Line Down". Swaps the lines with the one above or below.
+function moveLines(doc: FakeFile, first: number, last: number, isDown: boolean): Array<TextChange> {
+    let neighbour = isDown ? last + 1 : first - 1;
+    let text = doc.lineAt(neighbour);
+    if (first === last && doc.lineAt(first) === '') {
+        return text === '' ? [] : [change(first, 0, first, 0, text), change(neighbour, 0, neighbour, text.length, '')];
+    }
+    let end = doc.lineAt(last).length;
+    return isDown
+        ? [change(first, 0, first, 0, text + '\n'), change(last, end, neighbour, text.length, '')]
+        : [change(neighbour, 0, first, 0, ''), change(last, end, last, end, '\n' + text)];
+}
+
+function checkMove(random: Random, list: BookmarkList, doc: FakeFile) {
+    let isDown = random.below(2) === 0;
+    let [lowest, highest] = isDown ? [0, doc.lineCount - 2] : [1, doc.lineCount - 1];
+    if (highest < lowest) {
+        return;
+    }
+    let first = lowest + random.below(highest - lowest + 1);
+    let last = Math.min(first + random.below(3), highest);
+    let neighbour = isDown ? last + 1 : first - 1;
+    let isNeighbourBlank = doc.lineAt(neighbour).trim() === '';
+    let changes = moveLines(doc, first, last, isDown);
+    if (changes.length === 0) {
+        return;
+    }
+    let before = list.bookmarks;
+    let description = JSON.stringify({ text: doc.content, changes });
+    doc.edit(...changes);
+
+    for (let bookmark of before) {
+        let line = bookmark.line;
+        if (line === neighbour) {
+            if (isNeighbourBlank && first !== last) {
+                continue; // a known limit
+            }
+            line = isDown ? first : last;
+        } else if (first <= line && line <= last) {
+            line += isDown ? 1 : -1;
+        }
+        let now = list.getBookmark(bookmark.id);
+        assert.strictEqual(now?.line, line, `line ${bookmark.line} after moving ${description}`);
+        assert.strictEqual(now?.uncertain, bookmark.uncertain, `certainty of line ${bookmark.line} after ${description}`);
+    }
+}
+
 // The new line of each old line, or undefined if nothing visible of it is left.
 function followSlowly(doc: FakeFile, changes: Array<TextChange>): Array<number | undefined> {
     let characters = new Array<{ character: string, from: number }>();
@@ -111,6 +159,14 @@ function check(seed: number) {
     let states = [{ text: doc.content, positions: positions(list.bookmarks) }];
 
     for (let i = 0; i < editsPerRound; i++) {
+        if (random.below(4) === 0) {
+            let steps = doc.steps;
+            checkMove(random, list, doc);
+            if (doc.steps > steps) {
+                states.push({ text: doc.content, positions: positions(list.bookmarks) });
+            }
+            continue;
+        }
         let changes = randomChanges(random, doc);
         let expected = followSlowly(doc, changes);
         let before = list.bookmarks;

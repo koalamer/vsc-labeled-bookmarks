@@ -105,11 +105,17 @@ export class EditEvents {
 
         // the document may change again before this is decided
         let lines = splitLines(document.getText());
-        this.held.set(key, {
+        let held: HeldChange = {
             file, changes, document,
             lines: { lineCount: lines.length, lineAt: line => lines[line] },
-            timer: setTimeout(() => this.release(key, 'outside'), holdTime),
-        });
+            // If extensions are slow, the event that says it was an edit may be waiting already. It comes first.
+            timer: setTimeout(() => setImmediate(() => {
+                if (this.held.get(key) === held) {
+                    this.release(key, 'outside');
+                }
+            }), holdTime),
+        };
+        this.held.set(key, held);
     }
 
     private release(key: string, kind: EditKind) {

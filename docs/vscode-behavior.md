@@ -53,7 +53,21 @@ A change event has the new text, but of the old text only the range and length.
 | Outside change, or reverting the file | `false` | none | None, or one with `isDirty` still `false` |
 | Undo or redo | Old value | Undo or redo | Only if `isDirty` changes |
 
-So a change with `isDirty` `false` and no `reason` is an outside change only if no event with `isDirty` `true` follows. That one came 0.3 to 1.1 ms later. `src/edit_events.ts` waits up to 50 ms.
+So a change with `isDirty` `false` and no `reason` is an outside change only if no event with `isDirty` `true` follows. That one came 0.3 to 1.1 ms later. `src/edit_events.ts` waits up to 50 ms, and then handles events that are already waiting first, as the process can be busy for longer.
+
+## Move Line Up and Move Line Down
+
+Read in the source of 1.97.0 and 1.151.1 (`MoveLinesCommand`, the same in both), not tried. Each is one edit with two changes, and the selected lines themselves are not touched:
+
+| Action | Removed | Inserted |
+|---|---|---|
+| Down | From the end of the last selected line to the end of the line below | That line and a line break, at the start of the first selected line |
+| Up | The line above with its line break | A line break and that line, at the end of the last selected line |
+| A single empty line, up or down | The text of the neighbour, but not its line break | That text, in the empty line. If both are empty, nothing changes. |
+
+- Moving down can change the indentation of the inserted line. In both directions, further changes can replace the indentation of the selected lines.
+- With several cursors, there are such changes for each of them.
+- A line with only spaces is not an empty one here.
 
 ## Checkout with git
 

@@ -148,6 +148,24 @@ suite('Files changed by other programs', function () {
 		assert.ok(list.getTrackedFile(ref())?.versions.some(({ commit }) => commit === undefined));
 	});
 
+	test('the first edit of a saved file is no outside change, even if extensions are slow', async () => {
+		write(text());
+		let editor = await open();
+		add(10, 25);
+		await untilRecorded();
+		// keeps this process busy for longer than an edit is held back
+		let busy = vscode.workspace.onDidChangeTextDocument(({ contentChanges }) => {
+			let end = Date.now() + 200;
+			while (contentChanges.length > 0 && Date.now() < end) { }
+		});
+		try {
+			assert.ok(await editor.edit(edit => edit.delete(new vscode.Range(10, 0, 11, 0))));
+			await until('L25:24');
+		} finally {
+			busy.dispose();
+		}
+	});
+
 	test('a file that isn\'t open is changed, renamed and deleted', async () => {
 		commit(text());
 		add(10, 25);

@@ -33,6 +33,7 @@ All changes become [line edits](adr/0004-translate-every-change-into-line-edits.
 
 **Typing**
 - A line goes where the first remaining visible piece of its text goes. A bookmark is only deleted if the whole text of its line is.
+- **Blank lines** have no such piece. Pressing Enter in one keeps the bookmark where it is, and a line pasted above pushes it down. "Move Line Up" and "Move Line Down" are recognised by the exact edits VS Code sends: a line is removed on one side of the selected lines, and inserted on the other. Only then does a bookmark follow a blank line.
 - A block that is replaced in one edit (formatter, refactoring, AI assistant) is searched for the line text. If it isn't there, the bookmark stays at the expected line as uncertain. An edit within one line only updates the line text.
 - **Undo and redo** put bookmarks back as they were. VS Code doesn't say which edits an undo takes back, so the bookmarks of a file are remembered before each edit (500 states), and the latest state that fits the file is used. What the user has changed since, such as labels, is kept.
 - **Cut and paste:** the first insertion that matches a deleted block brings its bookmarks back, also in another file. VS Code doesn't give the deleted text, so a block is recognised by its number of lines and the present line texts of its bookmarks, ignoring indentation. The latest 100 blocks are remembered. Blocks in which all bookmarked lines are blank don't count, as pressing Enter could match them.
@@ -172,6 +173,8 @@ Entries marked "(owner)" were decided by the owner. Don't change them without as
 - The tree view can show old line numbers for files that are not open, until the next check. This follows from having no file watcher.
 
 **Could be improved**
+- One undo that takes back several edits may not bring back a bookmark that one of them deleted.
+- Moving several selected lines past a blank line deletes the bookmark of the blank line. A formatter that removes one blank line and adds another can send the same edits.
 - Without git, a removed line that comes back while the file is closed isn't recognised.
 - Bookmarks that became dormant or uncertain without git aren't searched again when git becomes available, but with the next change of their file.
 
