@@ -2,7 +2,7 @@
   "name": "labeled-bookmarks",
   "displayName": "Labeled Bookmarks",
   "description": "Bookmarks, multiple groups, customizable visuals",
-  "version": "1.1.11",
+  "version": "1.99.1",
   "publisher": "koalamer",
   "icon": "resources/vsc-labeled-bookmarks-logo.png",
   "repository": {
@@ -10,7 +10,7 @@
     "url": "https://github.com/koalamer/vsc-labeled-bookmarks.git"
   },
   "engines": {
-    "vscode": "^1.54.0"
+    "vscode": "^1.97.0"
   },
   "categories": [
     "Other"
@@ -21,7 +21,12 @@
   "main": "./out/extension.js",
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": true
+      "supported": "limited",
+      "description": "Bookmarks work as usual. Git isn't used to keep them on their lines until the workspace is trusted, and the workspace can't change the settings about git and about saving the text of bookmarked lines.",
+      "restrictedConfigurations": [
+        "labeledBookmarks.storeLineText",
+        "labeledBookmarks.useGit"
+      ]
     }
   },
   "contributes": {
@@ -83,8 +88,20 @@
         "title": "Bookmarks: navigate to previous bookmark"
       },
       {
-        "command": "vsc-labeled-bookmarks.clearFailedJumpFlags",
-        "title": "Bookmarks: clear failed jump flags from bookmarks"
+        "command": "vsc-labeled-bookmarks.navigateToNextBookmarkInFile",
+        "title": "Bookmarks: navigate to next bookmark in file"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.navigateToPreviousBookmarkInFile",
+        "title": "Bookmarks: navigate to previous bookmark in file"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.navigateToNextBookmarkOfAnyGroupInFile",
+        "title": "Bookmarks: navigate to next bookmark of any group in file"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.navigateToPreviousBookmarkOfAnyGroupInFile",
+        "title": "Bookmarks: navigate to previous bookmark of any group in file"
       },
       {
         "command": "vsc-labeled-bookmarks.expandSelectionToNextBookmark",
@@ -112,19 +129,60 @@
         "title": "Bookmarks: move bookmarks"
       },
       {
+        "command": "vsc-labeled-bookmarks.clearDormantBookmarks",
+        "title": "Bookmarks: clear dormant bookmarks",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.exportBookmarks",
+        "title": "Bookmarks: export bookmarks"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.importBookmarks",
+        "title": "Bookmarks: import bookmarks"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.importOldBookmarks",
+        "title": "Bookmarks: import bookmarks from the old version (1.x)"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.deleteOldData",
+        "title": "Bookmarks: delete the data of the old version (1.x)"
+      },
+      {
         "command": "vsc-labeled-bookmarks.activateTreeItem",
-        "title": "Activate bookmark tree item",
+        "title": "Activate Group",
         "icon": "$(eye)"
       },
       {
         "command": "vsc-labeled-bookmarks.editTreeItem",
-        "title": "Edit bookmark tree item",
+        "title": "Rename…",
         "icon": "$(edit)"
       },
       {
         "command": "vsc-labeled-bookmarks.deleteTreeItem",
-        "title": "Remove bookmark tree item",
+        "title": "Delete",
         "icon": "$(remove-close)"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.setTreeItemIconShape",
+        "title": "Set Icon Shape…"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.setTreeItemIconColor",
+        "title": "Set Icon Color…"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.moveTreeItemToGroup",
+        "title": "Move to Group…"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.moveTreeItemToCursor",
+        "title": "Move Bookmark to Cursor"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.confirmTreeItemPosition",
+        "title": "Confirm Position"
       }
     ],
     "keybindings": [
@@ -141,11 +199,31 @@
       {
         "command": "vsc-labeled-bookmarks.navigateToNextBookmark",
         "key": "ctrl+alt+k",
-        "when": "editorTextFocus"
+        "when": "editorTextFocus || !activeEditor && !terminalFocus"
       },
       {
         "command": "vsc-labeled-bookmarks.navigateToPreviousBookmark",
         "key": "ctrl+alt+j",
+        "when": "editorTextFocus || !activeEditor && !terminalFocus"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.navigateToNextBookmarkInFile",
+        "key": "ctrl+shift+alt+k",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.navigateToPreviousBookmarkInFile",
+        "key": "ctrl+shift+alt+j",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.navigateToNextBookmarkOfAnyGroupInFile",
+        "key": "shift+alt+b k",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "vsc-labeled-bookmarks.navigateToPreviousBookmarkOfAnyGroupInFile",
+        "key": "shift+alt+b j",
         "when": "editorTextFocus"
       },
       {
@@ -164,51 +242,47 @@
       },
       {
         "command": "vsc-labeled-bookmarks.selectGroup",
-        "key": "ctrl+alt+b g"
+        "key": "shift+alt+b g"
       },
       {
         "command": "vsc-labeled-bookmarks.addGroup",
-        "key": "ctrl+alt+b alt+g"
+        "key": "shift+alt+b alt+g"
       },
       {
         "command": "vsc-labeled-bookmarks.deleteGroup",
-        "key": "ctrl+alt+b shift+g"
+        "key": "shift+alt+b shift+g"
       },
       {
         "command": "vsc-labeled-bookmarks.setGroupIconShape",
-        "key": "ctrl+alt+b s"
+        "key": "shift+alt+b s"
       },
       {
         "command": "vsc-labeled-bookmarks.setGroupIconColor",
-        "key": "ctrl+alt+b c"
+        "key": "shift+alt+b c"
       },
       {
         "command": "vsc-labeled-bookmarks.navigateToBookmarkOfAnyGroup",
-        "key": "ctrl+alt+b n"
+        "key": "shift+alt+b n"
       },
       {
         "command": "vsc-labeled-bookmarks.deleteBookmark",
-        "key": "ctrl+alt+b d"
+        "key": "shift+alt+b d"
       },
       {
         "command": "vsc-labeled-bookmarks.toggleHideAll",
-        "key": "ctrl+alt+b h"
+        "key": "shift+alt+b h"
       },
       {
         "command": "vsc-labeled-bookmarks.toggleHideInactiveGroups",
-        "key": "ctrl+alt+b i"
-      },
-      {
-        "command": "vsc-labeled-bookmarks.clearFailedJumpFlags",
-        "key": "ctrl+alt+b f"
+        "key": "shift+alt+b i"
       },
       {
         "command": "vsc-labeled-bookmarks.showTreeView",
-        "key": "ctrl+alt+b t"
+        "key": "shift+alt+b t"
       },
       {
         "command": "vsc-labeled-bookmarks.moveBookmarksFromActiveGroup",
-        "key": "ctrl+alt+b m"
+        "key": "shift+alt+b m"
       }
     ],
     "configuration": {
@@ -216,7 +290,7 @@
       "properties": {
         "labeledBookmarks.colors": {
           "type": "array",
-          "description": "Array of names and color codes that will be available as bookmark group colors, eg: [[\"red\": \"ff0000\"], [\"green\": \"00ff00\"]]",
+          "description": "Array of names and color codes that will be available as bookmark group colors, eg: [[\"red\", \"ff0000\"], [\"green\", \"00ff00\"]]",
           "default": [
             [
               "teal",
@@ -246,7 +320,7 @@
         },
         "labeledBookmarks.unicodeMarkers": {
           "type": "array",
-          "description": "Array of names and unicode characters that will be available as extra decoration shapes for bookmark groups, eg: [[\"look\": \"👀\"], [\"bug\",\"🐞\"]]",
+          "description": "Array of names and unicode characters that will be available as extra decoration shapes for bookmark groups, eg: [[\"look\", \"👀\"], [\"bug\",\"🐞\"]]",
           "default": [
             [
               "look",
@@ -299,6 +373,22 @@
             "bordered",
             "inverse"
           ]
+        },
+        "labeledBookmarks.confirmAddingMoreThan": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 20,
+          "description": "Ask before adding more than this many bookmarks at once, which can happen by accident with several cursors. With 0, you are never asked."
+        },
+        "labeledBookmarks.storeLineText": {
+          "type": "boolean",
+          "default": true,
+          "description": "Save the text of bookmarked lines with the bookmarks. It is shown in lists and helps to find a line again after a file was changed by another program. The text is saved to disk unencrypted. After turning this off, you are asked in each workspace whether to delete the text saved before. Until you answer, text is still saved there."
+        },
+        "labeledBookmarks.useGit": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use git to keep bookmarks on their lines when files change outside the editor, for example after switching to another branch. Only commands that change nothing are run, and only in trusted workspaces. Needs VS Code's git extension."
         }
       }
     },
@@ -307,7 +397,7 @@
         {
           "id": "labeled-bookmarks-tree-view",
           "title": "Labeled Bookmarks",
-          "icon": "$(bookmark)"
+          "icon": "resources/activity_bar.svg"
         }
       ]
     },
@@ -316,65 +406,228 @@
         {
           "id": "bookmarksByActiveGroup",
           "name": "Active Group",
-          "icon": "$(bookmark)"
+          "icon": "resources/activity_bar.svg"
         },
         {
           "id": "bookmarksByInactiveGroups",
           "name": "Inactive Groups",
-          "icon": "$(bookmark)"
+          "icon": "resources/activity_bar.svg"
         },
         {
           "id": "bookmarksByFile",
           "name": "By File",
-          "icon": "$(bookmark)"
+          "icon": "resources/activity_bar.svg"
+        },
+        {
+          "id": "dormantBookmarks",
+          "name": "Dormant",
+          "icon": "resources/activity_bar.svg",
+          "when": "labeledBookmarks.hasDormant",
+          "visibility": "collapsed"
         }
       ]
     },
     "viewsWelcome": [
       {
         "view": "bookmarksByActiveGroup",
-        "contents": "Loading..."
+        "contents": "Loading...",
+        "when": "!labeledBookmarks.unavailable"
+      },
+      {
+        "view": "bookmarksByActiveGroup",
+        "contents": "The bookmarks of this workspace were saved by a newer version of Labeled Bookmarks. Update the extension to use them.",
+        "when": "labeledBookmarks.unavailable == newer"
+      },
+      {
+        "view": "bookmarksByActiveGroup",
+        "contents": "The bookmarks could not be loaded. Nothing was changed. Reload the window to try again.",
+        "when": "labeledBookmarks.unavailable == failed"
       }
     ],
     "menus": {
-      "view/item/context": [
+      "commandPalette": [
+        {
+          "command": "vsc-labeled-bookmarks.jumpToBookmark",
+          "when": "false"
+        },
         {
           "command": "vsc-labeled-bookmarks.activateTreeItem",
-          "when": "view == bookmarksByInactiveGroups && viewItem == group",
-          "group": "inline"
+          "when": "false"
         },
         {
           "command": "vsc-labeled-bookmarks.editTreeItem",
-          "when": "view == bookmarksByActiveGroup && viewItem != none && viewItem != file || view == bookmarksByInactiveGroups && viewItem != none && viewItem != file || view == bookmarksByFile && viewItem != none && viewItem != file",
-          "group": "inline"
+          "when": "false"
         },
         {
           "command": "vsc-labeled-bookmarks.deleteTreeItem",
-          "when": "view == bookmarksByActiveGroup && viewItem != none || view == bookmarksByInactiveGroups && viewItem != none || view == bookmarksByFile && viewItem != none ",
-          "group": "inline"
+          "when": "false"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.setTreeItemIconShape",
+          "when": "false"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.setTreeItemIconColor",
+          "when": "false"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.moveTreeItemToGroup",
+          "when": "false"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.moveTreeItemToCursor",
+          "when": "false"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.confirmTreeItemPosition",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "vsc-labeled-bookmarks.refreshTreeView",
+          "when": "view == bookmarksByActiveGroup",
+          "group": "navigation"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.clearDormantBookmarks",
+          "when": "view == dormantBookmarks",
+          "group": "navigation"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.exportBookmarks",
+          "when": "view == bookmarksByActiveGroup",
+          "group": "1_file@1"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.importBookmarks",
+          "when": "view == bookmarksByActiveGroup",
+          "group": "1_file@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "vsc-labeled-bookmarks.activateTreeItem",
+          "when": "view =~ /^(bookmarksBy|dormantBookmarks)/ && viewItem == group",
+          "group": "inline@1"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.editTreeItem",
+          "when": "view =~ /^(bookmarksBy|dormantBookmarks)/ && viewItem =~ /^(group|activeGroup|bookmark|uncertainBookmark|dormantBookmark)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.deleteTreeItem",
+          "when": "view =~ /^(bookmarksBy|dormantBookmarks)/ && viewItem =~ /^(group|activeGroup|file|bookmark|uncertainBookmark|dormantBookmark)$/",
+          "group": "inline@3"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.confirmTreeItemPosition",
+          "when": "view =~ /^(bookmarksBy|dormantBookmarks)/ && viewItem == uncertainBookmark",
+          "group": "1_position@1"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.moveTreeItemToCursor",
+          "when": "view =~ /^(bookmarksBy|dormantBookmarks)/ && viewItem =~ /ookmark$/",
+          "group": "1_position@2"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.activateTreeItem",
+          "when": "view =~ /^(bookmarksBy|dormantBookmarks)/ && viewItem == group",
+          "group": "2_change@1"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.editTreeItem",
+          "when": "view =~ /^(bookmarksBy|dormantBookmarks)/ && viewItem =~ /^(group|activeGroup|bookmark|uncertainBookmark|dormantBookmark)$/",
+          "group": "2_change@2"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.setTreeItemIconShape",
+          "when": "view =~ /^(bookmarksBy|dormantBookmarks)/ && viewItem =~ /^(group|activeGroup)$/",
+          "group": "2_change@3"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.setTreeItemIconColor",
+          "when": "view =~ /^(bookmarksBy|dormantBookmarks)/ && viewItem =~ /^(group|activeGroup)$/",
+          "group": "2_change@4"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.moveTreeItemToGroup",
+          "when": "view =~ /^(bookmarksBy|dormantBookmarks)/ && viewItem =~ /ookmark$/",
+          "group": "2_change@5"
+        },
+        {
+          "command": "vsc-labeled-bookmarks.deleteTreeItem",
+          "when": "view =~ /^(bookmarksBy|dormantBookmarks)/ && viewItem =~ /^(group|activeGroup|file|bookmark|uncertainBookmark|dormantBookmark)$/",
+          "group": "3_delete@1"
         }
       ]
+    },
+    "icons": {
+      "labeled-bookmarks-bookmark": {
+        "description": "Labeled Bookmarks: bookmark",
+        "default": {
+          "fontPath": "./resources/icons.ttf",
+          "fontCharacter": "\\E001"
+        }
+      },
+      "labeled-bookmarks-circle": {
+        "description": "Labeled Bookmarks: circle",
+        "default": {
+          "fontPath": "./resources/icons.ttf",
+          "fontCharacter": "\\E002"
+        }
+      },
+      "labeled-bookmarks-heart": {
+        "description": "Labeled Bookmarks: heart",
+        "default": {
+          "fontPath": "./resources/icons.ttf",
+          "fontCharacter": "\\E003"
+        }
+      },
+      "labeled-bookmarks-label": {
+        "description": "Labeled Bookmarks: label",
+        "default": {
+          "fontPath": "./resources/icons.ttf",
+          "fontCharacter": "\\E004"
+        }
+      },
+      "labeled-bookmarks-star": {
+        "description": "Labeled Bookmarks: star",
+        "default": {
+          "fontPath": "./resources/icons.ttf",
+          "fontCharacter": "\\E005"
+        }
+      }
     }
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
+    "icon-font": "npm run compile && node scripts/make_icon_font.js",
     "pretest": "npm run compile && npm run lint",
-    "lint": "eslint src --ext ts",
+    "lint": "eslint src",
+    "test:core": "npm run compile && mocha --ui tdd \"out/test/{core,storage,git}/**/*.test.js\"",
     "test": "node ./out/test/runTest.js"
   },
   "devDependencies": {
-    "@types/glob": "^7.1.3",
-    "@types/mocha": "^8.0.4",
-    "@types/node": "^12.11.7",
-    "@types/vscode": "^1.54.0",
-    "@typescript-eslint/eslint-plugin": "^4.14.1",
-    "@typescript-eslint/parser": "^4.14.1",
-    "eslint": "^7.19.0",
-    "glob": "^7.1.6",
-    "mocha": "^10.0.0",
-    "typescript": "^4.1.3",
-    "vscode-test": "^1.5.0"
+    "@stylistic/eslint-plugin": "^6.1.2",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^20.19.43",
+    "@types/vscode": "~1.97.0",
+    "@vscode/test-electron": "^3.1.0",
+    "eslint": "^10.17.0",
+    "mocha": "^12.0.3",
+    "svg2ttf": "^6.1.0",
+    "svgpath": "^2.8.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.79.0"
+  },
+  "overrides": {
+    "mocha": {
+      "glob": "^14.0.9",
+      "minimatch": "^11.0.8"
+    }
   }
 }
