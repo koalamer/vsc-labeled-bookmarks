@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { TextChange } from '../../core/line_edits';
-import { Bookmark, normalizeLineText } from '../../core/model';
+import { Bookmark, getPresentLineText, normalizeLineText } from '../../core/model';
 import { change, FakeFile, setup } from './helpers';
 
 // Makes random edits, and compares the bookmarks with a simple and slow model: every character of the text
@@ -127,11 +127,9 @@ function check(seed: number) {
         }
         for (let bookmark of list.bookmarks) {
             assert.ok(bookmark.line < doc.lineCount, 'inside the file after ' + description);
-            if (!bookmark.uncertain) {
-                assert.strictEqual(
-                    bookmark.lineText, normalizeLineText(doc.lineAt(bookmark.line)), 'line text after ' + description
-                );
-            }
+            assert.strictEqual(
+                getPresentLineText(bookmark), normalizeLineText(doc.lineAt(bookmark.line)), 'line text after ' + description
+            );
         }
         states.push({ text: doc.content, positions: positions(list.bookmarks) });
     }

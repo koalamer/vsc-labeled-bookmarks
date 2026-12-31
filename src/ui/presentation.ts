@@ -2,8 +2,7 @@ import * as vscode from 'vscode';
 import { BookmarkList } from '../core/bookmark_list';
 import { IconOptions, iconSvg, svgToDataUri } from '../core/icons';
 import { distinctNames } from '../core/locations';
-import { Bookmark, FileRef, Group, GroupIcon, normalizeLineText } from '../core/model';
-import { WorkspaceFolders } from '../workspace_folders';
+import { Bookmark, FileRef, Group, GroupIcon } from '../core/model';
 
 export function iconUri(icon: GroupIcon, options?: IconOptions): vscode.Uri {
     return vscode.Uri.parse(svgToDataUri(iconSvg(icon, options)));
@@ -25,19 +24,6 @@ export function folderName(list: BookmarkList, file: FileRef): string | undefine
 export function pathText(list: BookmarkList, file: FileRef): string {
     let name = folderName(list, file);
     return name === undefined ? file.path : `${name}: ${file.path}`;
-}
-
-// The text of the line a bookmark is on now. An uncertain one has the text of the line it lost, so its present
-// one is known only while the file is open.
-export function presentLineText(folders: WorkspaceFolders, bookmark: Bookmark): string {
-    if (bookmark.uncertain && bookmark.state === 'placed') {
-        let uri = folders.getUri(bookmark)?.toString();
-        let document = vscode.workspace.textDocuments.find(open => open.uri.toString() === uri);
-        if (document !== undefined && bookmark.line < document.lineCount) {
-            return normalizeLineText(document.lineAt(bookmark.line).text);
-        }
-    }
-    return bookmark.lineText ?? '';
 }
 
 // Popups and the status bar turn "$(name)" into an icon, which code such as "$(document)" can contain.

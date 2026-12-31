@@ -15,8 +15,12 @@ The optional name a user gives to a bookmark.
 _Avoid_: Title, bookmark name
 
 **Line text**:
-The text of the bookmarked line, saved with the bookmark.
+The text of the bookmarked line, saved with the bookmark. An uncertain or dormant bookmark keeps that of the line it lost.
 _Avoid_: Content, snippet
+
+**Present line text**:
+The text of the line a bookmark is on now, as last seen. It differs from the line text only for an uncertain bookmark, and is never saved.
+_Avoid_: Current text, uncertain line text
 
 **Group**:
 A named set of bookmarks that share one icon. A group can contain bookmarks from any folder of the workspace.

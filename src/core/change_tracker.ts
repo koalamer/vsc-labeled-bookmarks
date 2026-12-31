@@ -1,6 +1,6 @@
 import { BookmarkList, ListChange } from './bookmark_list';
 import { findLine, LineEdit, PlacedChange, TextChange, TextLines } from './line_edits';
-import { Bookmark, FileRef, fileKey, isSameFile, normalizeLineText } from './model';
+import { Bookmark, FileRef, fileKey, getPresentLineText, isSameFile, normalizeLineText } from './model';
 
 const maxHistory = 500; // per file, for undo and redo each
 const maxDeletedBlocks = 100;
@@ -142,8 +142,7 @@ export class ChangeTracker {
         let deleted = new Map<PlacedChange, Array<Bookmark>>();
 
         for (let bookmark of old) {
-            let isTextCurrent = !bookmark.uncertain && bookmark.lineText !== undefined;
-            let result = edit.follow(bookmark.line, isTextCurrent && bookmark.lineText === '');
+            let result = edit.follow(bookmark.line, getPresentLineText(bookmark) === '');
 
             if (result.kind === 'removed') {
                 deleted.set(result.change, [...deleted.get(result.change) ?? [], bookmark]);
@@ -183,13 +182,10 @@ export class ChangeTracker {
             : { line: found.line, uncertain: !found.isOnlyMatch };
     }
 
-    // An uncertain bookmark keeps the text of its lost line, so that it can still be found.
     private place(bookmark: Bookmark, destination: Destination, lines: TextLines) {
         this.list.setPosition(bookmark.id, {
             ...destination,
-            lineText: destination.uncertain
-                ? bookmark.lineText
-                : normalizeLineText(lines.lineAt(destination.line)),
+            ...lineTexts(destination.uncertain, bookmark.lineText, lines.lineAt(destination.line)),
         });
     }
 
@@ -198,7 +194,7 @@ export class ChangeTracker {
     // VS Code doesn't tell cutting from deleting, so every deletion may turn out to be a cut.
     private rememberBlock(change: PlacedChange, bookmarks: Array<Bookmark>) {
         // a new blank line would match a deleted one
-        if (!bookmarks.some(bookmark => bookmark.lineText)) {
+        if (!bookmarks.some(getPresentLineText)) {
             return;
         }
         this.deletedBlocks.unshift({
@@ -226,9 +222,9 @@ export class ChangeTracker {
                         folder: file.folder,
                         path: file.path,
                         line,
-                        lineText: normalizeLineText(lines.lineAt(line)),
                         state: 'placed',
-                        uncertain: false,
+                        uncertain: bookmark.uncertain,
+                        ...lineTexts(bookmark.uncertain, bookmark.lineText, lines.lineAt(line)),
                     });
                 }
                 break;
@@ -301,11 +297,9 @@ export class ChangeTracker {
                 let result = edit.follow(now.line, false);
                 return result.kind === 'kept' && result.line === bookmark.line;
             }
-            return bookmark.line < lines.lineCount && (
-                bookmark.uncertain
-                || bookmark.lineText === undefined
-                || normalizeLineText(lines.lineAt(bookmark.line)) === bookmark.lineText
-            );
+            let text = getPresentLineText(bookmark);
+            return bookmark.line < lines.lineCount
+                && (text === undefined || normalizeLineText(lines.lineAt(bookmark.line)) === text);
         });
     }
 
@@ -326,6 +320,7 @@ export class ChangeTracker {
             let { folder, path, line, column, state, uncertain, lineText } = bookmark;
             this.list.setPosition(bookmark.id, {
                 folder, path, line, column, state, uncertain,
+                presentLineText: uncertain && line < lines.lineCount ? normalizeLineText(lines.lineAt(line)) : undefined,
                 lineText: uncertain || state === 'dormant' ? lineText : normalizeLineText(lines.lineAt(line)),
             });
         }
@@ -412,9 +407,17 @@ function matchBlock(
     }
     return [0, -1, 1].find(shift => bookmarks.every(({ bookmark, offset }) => {
         let text = newLines[offset + shift];
-        return text !== undefined
-            && (bookmark.lineText === undefined || normalizeLineText(text) === bookmark.lineText);
+        let deletedText = getPresentLineText(bookmark);
+        return text !== undefined && (deletedText === undefined || normalizeLineText(text) === deletedText);
     }));
+}
+
+// The texts of a bookmark on a line. An uncertain one keeps the text of the line it lost, so that it can be found.
+function lineTexts(
+    uncertain: boolean, lostText: string | undefined, text: string
+): Pick<Bookmark, 'lineText' | 'presentLineText'> {
+    let presentLineText = normalizeLineText(text);
+    return uncertain ? { lineText: lostText, presentLineText } : { lineText: presentLineText, presentLineText: undefined };
 }
 
 function fromFileKey(key: string): FileRef {

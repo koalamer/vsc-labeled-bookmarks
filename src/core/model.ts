@@ -43,6 +43,8 @@ export interface Bookmark extends FileRef {
     // Trimmed and shortened. Undefined if not known, because storing it is turned off.
     // An uncertain or dormant bookmark keeps the text it had when its position was last certain.
     readonly lineText?: string;
+    // Only counts for uncertain bookmarks, see getPresentLineText. Kept in memory and never saved.
+    readonly presentLineText?: string;
     readonly state: 'placed' | 'dormant';
     readonly uncertain: boolean;
 }
@@ -85,6 +87,12 @@ export function freeGroupName(base: string, isTaken: (name: string) => boolean):
 
 export function normalizeLineText(text: string): string {
     return text.trim().substring(0, maxLineTextLength).trimEnd();
+}
+
+// The text of the line a bookmark is on now, as last seen. Undefined if not known.
+// A dormant bookmark is on no line, and has the text of the one it lost.
+export function getPresentLineText(bookmark: Bookmark): string | undefined {
+    return bookmark.uncertain ? bookmark.presentLineText : bookmark.lineText;
 }
 
 export function normalizeColor(color: string): string {

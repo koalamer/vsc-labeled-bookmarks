@@ -72,7 +72,7 @@ function connect(context: vscode.ExtensionContext, workspace: OpenedWorkspace, s
     let checks: FileChecks = new FileChecks(list, tracker, folders, new GitAccess(settings), () => edits.flush());
     let edits = new EditEvents(tracker, folders, checks, document => decorations.linesChanged(document));
     let navigator = new Navigator(list, folders, edits, checks);
-    let pickers = new Pickers(list, folders, navigator);
+    let pickers = new Pickers(list, navigator);
     let exporter = new Exporter(list, pickers, settings, context.globalState, () => edits.flush());
     let importer = new Importer(list, folders, pickers, context.globalState, () => edits.flush());
     let tree = new BookmarkTreeView(list, folders);

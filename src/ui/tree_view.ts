@@ -1,9 +1,9 @@
 import * as vscode from 'vscode';
 import { BookmarkList } from '../core/bookmark_list';
-import { Bookmark, FileRef, fileKey, Group, isSameFile } from '../core/model';
+import { Bookmark, FileRef, fileKey, getPresentLineText, Group, isSameFile } from '../core/model';
 import { findNearest, Place } from '../core/navigation';
 import { WorkspaceFolders } from '../workspace_folders';
-import { bookmarkIconUri, folderName, iconUri, pathText, presentLineText, sortedGroups } from './presentation';
+import { bookmarkIconUri, folderName, iconUri, pathText, sortedGroups } from './presentation';
 
 const refreshDelay = 100;
 
@@ -159,7 +159,7 @@ class SectionProvider implements vscode.TreeDataProvider<TreeNode> {
         let state = isDormant ? 'dormant' : bookmark.uncertain ? 'uncertain' : '';
         let item = new vscode.TreeItem(label);
         item.iconPath = bookmarkIconUri(this.list, bookmark);
-        item.description = [state, presentLineText(this.folders, bookmark)].filter(text => text !== '').join(' · ');
+        item.description = [state, getPresentLineText(bookmark)].filter(Boolean).join(' · ');
         item.tooltip = `${pathText(this.list, bookmark)}: ${label}` + (state === '' ? '' : ` (${state})`);
         item.contextValue = state === '' ? 'bookmark' : state + 'Bookmark';
         if (!isDormant) {

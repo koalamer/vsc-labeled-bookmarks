@@ -349,9 +349,15 @@ export class FileChecks {
                 }
             }
             for (let { id, line, lineText, state, uncertain } of this.list.inFile(file)) {
-                // it is unknown if saving it is turned off, but cut and paste needs it
-                if (document !== undefined && state === 'placed' && !uncertain && lineText === undefined && line < current.length) {
-                    this.list.setPosition(id, { lineText: normalizeLineText(current[line]) });
+                if (state === 'dormant') {
+                    continue;
+                }
+                let presentLineText = line < current.length ? normalizeLineText(current[line]) : undefined;
+                if (uncertain) {
+                    this.list.setPosition(id, { presentLineText });
+                } else if (lineText === undefined) {
+                    // it is unknown if saving it is turned off, but cut and paste needs it
+                    this.list.setPosition(id, { lineText: presentLineText });
                 }
             }
 

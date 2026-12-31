@@ -35,7 +35,7 @@ All changes become [line edits](adr/0004-translate-every-change-into-line-edits.
 - A line goes where the first remaining visible piece of its text goes. A bookmark is only deleted if the whole text of its line is.
 - A block that is replaced in one edit (formatter, refactoring, AI assistant) is searched for the line text. If it isn't there, the bookmark stays at the expected line as uncertain. An edit within one line only updates the line text.
 - **Undo and redo** put bookmarks back as they were. VS Code doesn't say which edits an undo takes back, so the bookmarks of a file are remembered before each edit (500 states), and the latest state that fits the file is used. What the user has changed since, such as labels, is kept.
-- **Cut and paste:** the first insertion that matches a deleted block brings its bookmarks back, also in another file. VS Code doesn't give the deleted text, so a block is recognised by its number of lines and the line texts of its bookmarks, ignoring indentation. The latest 100 blocks are remembered. Blocks in which all bookmarked lines are blank don't count, as pressing Enter could match them.
+- **Cut and paste:** the first insertion that matches a deleted block brings its bookmarks back, also in another file. VS Code doesn't give the deleted text, so a block is recognised by its number of lines and the present line texts of its bookmarks, ignoring indentation. The latest 100 blocks are remembered. Blocks in which all bookmarked lines are blank don't count, as pressing Enter could match them.
 - Copying never creates bookmarks.
 
 **Outside changes**
@@ -47,8 +47,8 @@ All changes become [line edits](adr/0004-translate-every-change-into-line-edits.
 - Renames are followed between commits, within the same open folder.
 
 **Uncertain and dormant** ([ADR 0006](adr/0006-keep-dormant-bookmarks.md))
-- An uncertain bookmark works like any other. It becomes certain by "Confirm Position", by moving it, or when a later check finds the line exactly. Jumping to it isn't enough.
-- It keeps the text of the line it lost, so that a later search can find it. The user interface shows the text of the present line if the file is open.
+- An uncertain bookmark works like any other: being uncertain is only a signal that it needs the user. Deleting its line deletes it, and cutting and pasting takes it along, still uncertain. It becomes certain by "Confirm Position", by moving it, or when a later check finds the line exactly. Jumping to it isn't enough.
+- It keeps the text of the line it lost, so that a later search can find it. The present line text is used for everything else: lists, cut and paste, blank lines and undo. It is only kept in memory, and filled in by each edit and file check. Until the first check it is unknown, and lists show none.
 - Dormant bookmarks are skipped by navigation and not counted. Deleting their group deletes them.
 - "Move Bookmark to Cursor" deletes the placement history of a certain bookmark, as that is about the earlier line, but keeps that of an uncertain or dormant one.
 

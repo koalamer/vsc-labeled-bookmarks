@@ -1,9 +1,8 @@
 import * as vscode from 'vscode';
 import { BookmarkList } from '../core/bookmark_list';
-import { Bookmark, Folder, Group, GroupIcon, vectorShapes } from '../core/model';
-import { WorkspaceFolders } from '../workspace_folders';
+import { Bookmark, Folder, getPresentLineText, Group, GroupIcon, vectorShapes } from '../core/model';
 import { Navigator } from './navigator';
-import { bookmarkIconUri, countText, escapeIcons, folderName, iconUri, pathText, presentLineText, sortedGroups } from './presentation';
+import { bookmarkIconUri, countText, escapeIcons, folderName, iconUri, pathText, sortedGroups } from './presentation';
 import { SettingValues } from './settings';
 
 interface Item<T> extends vscode.QuickPickItem {
@@ -20,7 +19,6 @@ export interface BookmarkPickOptions {
 export class Pickers {
     constructor(
         private readonly list: BookmarkList,
-        private readonly folders: WorkspaceFolders,
         private readonly navigator: Navigator
     ) { }
 
@@ -117,10 +115,11 @@ export class Pickers {
 
     private bookmarkItems(bookmarks: ReadonlyArray<Bookmark>, showGroups: boolean): Array<Item<Bookmark>> {
         return bookmarks.map(bookmark => {
-            let lineText = escapeIcons(presentLineText(this.folders, bookmark));
+            let presentText = getPresentLineText(bookmark);
+            let lineText = escapeIcons(presentText ?? '');
             let label = bookmark.label === undefined ? lineText : `$(tag) ${escapeIcons(bookmark.label)}\u2003${lineText}`;
             let description = [
-                ...label === '' ? ['empty line'] : [],
+                ...bookmark.label === undefined && presentText === '' ? ['empty line'] : [],
                 ...showGroups ? [`(${escapeIcons(this.list.getGroup(bookmark.group)?.name ?? '')})`] : [],
             ].join(' ');
             return {

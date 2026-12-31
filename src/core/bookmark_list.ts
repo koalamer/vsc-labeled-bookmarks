@@ -27,7 +27,9 @@ export interface ListChange {
 }
 
 export type NewBookmark = Pick<Bookmark, 'group' | 'folder' | 'path' | 'line' | 'column' | 'label' | 'lineText'>;
-export type PositionChange = Partial<Pick<Bookmark, 'folder' | 'path' | 'line' | 'column' | 'lineText' | 'state' | 'uncertain'>>;
+export type PositionChange = Partial<Pick<
+    Bookmark, 'folder' | 'path' | 'line' | 'column' | 'lineText' | 'presentLineText' | 'state' | 'uncertain'
+>>;
 
 export interface GroupCounts {
     readonly placed: number;
@@ -553,7 +555,7 @@ export class BookmarkList {
         this.record(pending => {
             this.bookmarkMap.set(id, updated);
             pending.bookmarks.add(id);
-            if (changed.some(key => key !== 'label' && key !== 'group' && key !== 'lineText')) {
+            if (changed.some(key => !['label', 'group', 'lineText', 'presentLineText'].includes(key))) {
                 pending.positions.add(id);
             }
         });

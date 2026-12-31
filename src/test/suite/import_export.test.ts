@@ -74,7 +74,7 @@ suite('Export and import', function () {
 		let folders = new WorkspaceFolders(list);
 		let tracker = new ChangeTracker(list);
 		let checks = new FileChecks(list, tracker, folders, new GitAccess(settings), () => { });
-		let pickers = new Pickers(list, folders, undefined as unknown as Navigator);
+		let pickers = new Pickers(list, undefined as unknown as Navigator);
 		let values = new Map<string, unknown>();
 		let state = { get: (key: string) => values.get(key), update: async (key: string, value: unknown) => { values.set(key, value); } };
 		parts.push(checks, tracker, folders, settings);

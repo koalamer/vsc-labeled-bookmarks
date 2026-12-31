@@ -5,7 +5,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { BookmarkList, ListData } from '../../core/bookmark_list';
 import { ChangeTracker } from '../../core/change_tracker';
-import { FileRef, normalizeLineText } from '../../core/model';
+import { FileRef, getPresentLineText, normalizeLineText } from '../../core/model';
 import { EditEvents } from '../../edit_events';
 import { FileChecks, GitSource } from '../../file_checks';
 import { GitAccess } from '../../git_access';
@@ -222,6 +222,33 @@ suite('Files changed by other programs', function () {
 		connect(list.getData());
 		await checks.checkAll();
 		assert.strictEqual(state(), 'L10:12');
+	});
+
+	test('the present line text is known after a check, also of files that are not open or unchanged', async () => {
+		close();
+		connect({ folders: [], groups: [], bookmarks: [] }, { getGit: async () => undefined });
+		let texts = () => list.bookmarks.map(bookmark => [bookmark.lineText, getPresentLineText(bookmark)]);
+		write(text());
+		add(10, 25);
+		await untilRecorded();
+		write(text([25, 'other']));
+		await checks.checkAll();
+		assert.strictEqual(state(), 'L10:10 L25:25?');
+		assert.deepStrictEqual(texts(), [['L10', 'L10'], ['L25', 'other']]);
+
+		// after a restart, with an unchanged file, and without saved text for the certain one
+		close();
+		let data = list.getData();
+		connect({
+			...data,
+			bookmarks: data.bookmarks.map(bookmark => ({
+				...bookmark, lineText: bookmark.uncertain ? bookmark.lineText : undefined, presentLineText: undefined
+			}))
+		}, { getGit: async () => undefined });
+		assert.deepStrictEqual(texts(), [[undefined, undefined], ['L25', undefined]]);
+		await checks.checkAll();
+		assert.strictEqual(state(), 'L10:10 L25:25?');
+		assert.deepStrictEqual(texts(), [['L10', 'L10'], ['L25', 'other']]);
 	});
 
 	test('what the user places stays there', async () => {

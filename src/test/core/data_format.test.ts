@@ -1,6 +1,8 @@
 import * as assert from 'assert';
 import { BookmarkList } from '../../core/bookmark_list';
-import { parseBookmarks, parseTracking, serializeBookmarks, serializeTracking } from '../../core/data_format';
+import {
+    parseBookmarks, parseTracking, serializeBookmarks, serializeCombined, serializeExport, serializeTracking
+} from '../../core/data_format';
 import { TrackedFile } from '../../core/model';
 import { add, file, firstGroup, makeList } from './helpers';
 
@@ -45,6 +47,14 @@ suite('data format', () => {
         let list = makeList();
         add(list, 1);
         assert.ok(!serializeBookmarks(list.getData(), { includeLineText: false, savedAt }).includes('lineText'));
+    });
+
+    test('the present line text of uncertain bookmarks is not saved', () => {
+        let list = makeList();
+        list.setPosition(add(list, 1).id, { uncertain: true, presentLineText: 'secret' });
+        for (let serialize of [serializeBookmarks, serializeCombined, serializeExport]) {
+            assert.ok(!serialize(list.getData(), options).includes('secret'));
+        }
     });
 
     test('tracking data', () => {

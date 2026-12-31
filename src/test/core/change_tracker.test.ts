@@ -56,6 +56,18 @@ suite('change tracker', () => {
             assert.strictEqual(state(list), '');
         });
 
+        test('blank lines with an uncertain bookmark work the same', () => {
+            let { list, doc } = setup(['a', 'b', 'c'], 1);
+            doc.edit(change(1, 0, 2, 0, 'x\n'));
+            doc.edit(change(1, 0, 1, 1, '    '));
+            assert.strictEqual(state(list), '1:1?');
+            // enter, which takes the indentation away
+            doc.edit(change(1, 0, 1, 4, '\n    '));
+            assert.strictEqual(state(list), '1:1?');
+            doc.edit(change(1, 0, 2, 0, ''));
+            assert.strictEqual(state(list), '');
+        });
+
         test('several cursors on one line and on several lines', () => {
             let { list, doc } = setup(['ab', 'cd', 'ef'], 0, 1, 2);
             doc.edit(change(0, 1, 0, 1, '\n'), change(1, 0, 1, 0, '\n'), change(1, 1, 1, 1, '\n'));
@@ -180,9 +192,44 @@ suite('change tracker', () => {
             doc.undo(2);
             assert.strictEqual(state(list), '');
         });
+
+        test('uncertain bookmarks come along too, and stay uncertain', () => {
+            let { list, doc } = setup(numberedLines(6), 2, 4);
+            doc.edit(change(2, 0, 3, 0, 'x\n'));
+            assert.strictEqual(state(list), '2:2? 4:4');
+            let text = doc.cutLines(2, 4);
+            assert.strictEqual(state(list), '');
+            doc.paste(1, text);
+            assert.strictEqual(state(list), '2:1? 4:3');
+            assert.strictEqual(list.bookmarks[0].lineText, 'L2');
+            doc.undo(2);
+            assert.strictEqual(state(list), '2:2? 4:4');
+        });
+
+        test('a block with only uncertain ones is recognised by the present line text', () => {
+            let { list, doc } = setup(numberedLines(6), 2);
+            doc.edit(change(2, 0, 3, 0, 'x\n'));
+            doc.edit(change(2, 1, 2, 1, 'y'));
+            doc.cutLines(2);
+            doc.paste(0, 'L2\n');
+            assert.strictEqual(state(list), '');
+            doc.paste(3, '  xy\n');
+            assert.strictEqual(state(list), '2:3?');
+        });
     });
 
     suite('undo', () => {
+        test('a state in which an uncertain bookmark was on another text is not taken', () => {
+            let { list, doc } = setup(['a', 'b', 'c'], 1);
+            doc.edit(change(1, 0, 2, 0, 'x\n'));
+            doc.edit(change(0, 0, 1, 0, ''), change(2, 0, 2, 0, 'a\n'));
+            doc.edit(change(0, 1, 0, 1, 'y'));
+            assert.strictEqual(doc.content, 'xy\na\nc');
+            assert.strictEqual(state(list), '1:0?');
+            doc.undo(2);
+            assert.strictEqual(state(list), '1:1?');
+        });
+
         test('one undo of several edits', () => {
             let { list, doc } = setup(numberedLines(8), 2, 3, 4);
             doc.edit(change(3, 2, 4, 0, ''));
