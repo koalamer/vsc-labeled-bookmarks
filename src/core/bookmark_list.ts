@@ -2,7 +2,7 @@ import { randomBytes } from 'crypto';
 import { IgnoresCase, isSameLocation, OpenFolder, outermostFolders, relativePath } from './locations';
 import {
     Bookmark, cleanText, FileRef, fileKey, FileVersion, Folder, Group, GroupIcon, isSafeRelativePath,
-    isSameFile, maxGroupNameLength, maxLabelLength, maxUnicodeMarkerLength, normalizeColor, rebasePath, shorten,
+    isSameFile, maxBookmarks, maxGroupNameLength, maxGroups, maxLabelLength, maxUnicodeMarkerLength, normalizeColor, rebasePath, shorten,
     TrackedFile
 } from './model';
 
@@ -213,6 +213,16 @@ export class BookmarkList {
             }
         }
         return counts;
+    }
+
+    // Which limit would be exceeded by adding this many. Dormant bookmarks and those of missing folders count too.
+    // Only for what is new: bringing back bookmarks must never fail.
+    public exceededLimit(added: { bookmarks?: number, groups?: number, deleted?: number }): 'bookmarks' | 'groups' | undefined {
+        let { bookmarks = 0, groups = 0, deleted = 0 } = added;
+        if (bookmarks > 0 && this.bookmarkMap.size - deleted + bookmarks > maxBookmarks) {
+            return 'bookmarks';
+        }
+        return groups > 0 && this.groupMap.size + groups > maxGroups ? 'groups' : undefined;
     }
 
     public comparePositions(

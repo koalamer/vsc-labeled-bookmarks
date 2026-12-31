@@ -12,6 +12,11 @@ export const maxLineTextLength = 200;
 export const maxUnicodeMarkerLength = 16;
 export const maxPlacements = 20;
 
+// Of a workspace, and of a file that is imported. They only keep new ones from being added: what is there already
+// is always loaded, moved and brought back.
+export const maxBookmarks = 5000;
+export const maxGroups = 500;
+
 export interface Folder {
     readonly id: string;
     readonly name: string;
@@ -146,6 +151,13 @@ export function isSameName(a: string, b: string, ignoreCase: boolean): boolean {
 
 export function isSameFile(a: FileRef, b: FileRef): boolean {
     return a.folder === b.folder && a.path === b.path;
+}
+
+// For showing a text. Characters that can make it look like something else become the usual replacement character:
+// line breaks, control characters, and those that change the direction of the text after them. Names of files can
+// contain them, so they are not refused. Tabs are harmless.
+export function visibleText(text: string): string {
+    return text.replace(/[\0-\x08\x0a-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, '\ufffd');
 }
 
 // Names and labels are single lines without control characters and halves of characters.

@@ -1,7 +1,7 @@
 import { ListData } from './bookmark_list';
 import {
-    Bookmark, cleanText, fileKey, FileVersion, Folder, Group, isSafeRelativePath, isSameFile, maxGroupNameLength,
-    maxLabelLength, maxPlacements, maxUnicodeMarkerLength, normalizeLineText, Placement, shorten, TrackedFile, vectorShapes
+    Bookmark, cleanText, fileKey, FileVersion, Folder, Group, isSafeRelativePath, isSameFile, maxBookmarks,
+    maxGroupNameLength, maxGroups, maxLabelLength, maxPlacements, maxUnicodeMarkerLength, normalizeLineText, Placement, shorten, TrackedFile, vectorShapes
 } from './model';
 
 export const formatVersion = 1;
@@ -20,9 +20,9 @@ export interface SerializeOptions {
     readonly savedAt: Date;
 }
 
-// What a file with bookmarks from someone else may contain at most.
+// What a file with bookmarks from someone else may contain at most, besides maxBookmarks and maxGroups.
 export const maxImportSize = 10 * 1024 * 1024; // bytes
-export const maxImportBookmarks = 10000;
+export const maxImportFolders = 1000;
 export const tooLarge = 'it is larger than 10 MB';
 const maxImportFolderName = 100;
 const maxImportVersions = 1000; // of one file
@@ -124,8 +124,12 @@ export function parseImport(text: string): ParseResult<ListData> {
     let reason: string | undefined;
     let parsed = parse(text, bookmarkFormat, ['folders', 'groups', 'bookmarks'], (lists, _, content): ListData => {
         let report = (problem: string) => { reason ??= problem; };
-        if (lists.bookmarks.length > maxImportBookmarks) {
-            report(`it has more than ${maxImportBookmarks} bookmarks`);
+        for (let [name, limit] of [
+            ['bookmarks', maxBookmarks], ['groups', maxGroups], ['folders', maxImportFolders]
+        ] as const) {
+            if (lists[name].length > limit) {
+                report(`it has more than ${limit} ${name}`);
+            }
         }
         let { folders, groups, bookmarks } = readBookmarkLists(lists, report, importChecks);
 

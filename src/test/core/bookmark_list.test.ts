@@ -1,5 +1,6 @@
 import * as assert from 'assert';
 import { BookmarkList, checkMarker, cleanIcon, firstMarker, ListChange } from '../../core/bookmark_list';
+import { maxBookmarks, maxGroups, visibleText } from '../../core/model';
 import { add, file, firstGroup, icon, makeList, otherFile, state } from './helpers';
 
 suite('bookmark list', () => {
@@ -136,6 +137,39 @@ suite('bookmark list', () => {
             ['', undefined], [' \u200b', undefined], ['👨🏽‍👩🏽‍👧🏽‍👦🏽', undefined], ['👨🏽‍👩🏽‍👧🏽‍👦🏽a', undefined],
         ] as const) {
             assert.strictEqual(firstMarker(text), marker, JSON.stringify(text));
+        }
+    });
+
+    test('limits only count for what is new', () => {
+        let list = makeList();
+        list.change('user', () => {
+            for (let i = 0; i < maxBookmarks - 1; i++) {
+                add(list, i);
+            }
+        });
+        assert.strictEqual(list.exceededLimit({ bookmarks: 1 }), undefined);
+        assert.strictEqual(list.exceededLimit({ bookmarks: 2 }), 'bookmarks');
+        assert.strictEqual(list.exceededLimit({ bookmarks: 2, deleted: 1 }), undefined);
+        list.setOpenFolders([]);
+        assert.strictEqual(list.exceededLimit({ bookmarks: 2 }), 'bookmarks', 'missing folders count too');
+        assert.strictEqual(list.exceededLimit({ groups: maxGroups - 2 }), undefined);
+        assert.strictEqual(list.exceededLimit({ groups: maxGroups - 1 }), 'groups');
+
+        // one that was deleted comes back
+        list.setOpenFolders([{ id: 'f1', name: 'one', uri: 'file:///one' }]);
+        let [first] = list.bookmarks;
+        list.deleteBookmarks([first.id]);
+        add(list, 9000);
+        add(list, 9001);
+        list.restoreBookmark(first);
+        assert.strictEqual(list.bookmarks.length, maxBookmarks + 1);
+        assert.strictEqual(list.exceededLimit({}), undefined);
+    });
+
+    test('characters that could make a text look different are shown', () => {
+        assert.strictEqual(visibleText('a\nb\u202ec\u2066d\x85'), 'a\ufffdb\ufffdc\ufffdd\ufffd');
+        for (let text of ['a\tb', '👩‍💻', 'שלום \u200f(x)', 'é']) {
+            assert.strictEqual(visibleText(text), text);
         }
     });
 

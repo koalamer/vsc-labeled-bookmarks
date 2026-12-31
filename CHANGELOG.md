@@ -2,9 +2,31 @@
 
 All notable changes to the "vsc-labeled-bookmarks" extension will be documented in this file.
 
-## [2.0.0] - Unreleased
+## [1.99.1] - Unreleased
 
-A complete rewrite. Your bookmarks are taken over from 1.x, and the old data is kept, so that you can go back. Versions 1.99.x are pre-releases of 2.0.0.
+A pre-release of 2.0.0. Changes since 1.99.0:
+
+### New
+
+- You are asked before more than 20 bookmarks are added at once. The setting `labeledBookmarks.confirmAddingMoreThan` changes the number, or turns this off
+
+### Changed
+
+- A workspace can have at most 5000 bookmarks and 500 groups. If you have more already, you keep them all
+- Imports and exports can have at most 5000 bookmarks, 500 groups and 1000 folders. Larger exports made with 1.99.0 can't be imported any more
+
+### Security
+
+- An import with very many groups or folders could freeze VS Code
+- If a bookmarked file was replaced by a link that leads out of the open folders, the text of a line in it could be saved
+- Whether a file outside of the open folders exists could be told from bookmarks behind such a link, and git could run there in trusted workspaces
+- Bookmarks of special files such as named pipes could block VS Code from reading files
+- On Windows, links to network shares are no longer followed, unless an open folder is on the same share
+- Characters that can make names and paths look different are shown as �
+
+## [1.99.0] - 2026-12-31
+
+The first pre-release of 2.0.0, a complete rewrite. Your bookmarks are taken over from 1.x, and the old data is kept, so that you can go back.
 
 ### New
 

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { BookmarkList, checkMarker } from '../core/bookmark_list';
-import { Bookmark, Folder, getPresentLineText, Group, GroupIcon, vectorShapes } from '../core/model';
+import { Bookmark, Folder, getPresentLineText, Group, GroupIcon, vectorShapes, visibleText } from '../core/model';
 import { Navigator } from './navigator';
 import { bookmarkIconUri, countText, escapeIcons, folderName, iconUri, pathText, sortedGroups } from './presentation';
 import { SettingValues } from './settings';
@@ -91,7 +91,7 @@ export class Pickers {
             separator('unicode'),
             ...settings.unicodeMarkers.map(({ name, value }) => item(name, { shape: 'unicode', unicodeMarker: value })),
             { label: 'Other character…', value: 'other' as const },
-        ], { placeHolder: `select the icon shape of group "${group.name}"` }))?.value;
+        ], { placeHolder: `select the icon shape of group "${visibleText(group.name)}"` }))?.value;
         return picked === 'other' ? this.askMarker(group) : picked;
     }
 
@@ -120,7 +120,7 @@ export class Pickers {
             // most emoji have their own colors, so they wouldn't show the difference
             iconPath: iconUri({ shape: group.shape === 'unicode' ? 'circle' : group.shape, color: value, unicodeMarker: '' }),
             value,
-        })), { placeHolder: `select the icon color of group "${group.name}"` }))?.value;
+        })), { placeHolder: `select the icon color of group "${visibleText(group.name)}"` }))?.value;
     }
 
     private groupItems(groups: ReadonlyArray<Group>): Array<Item<Group>> {

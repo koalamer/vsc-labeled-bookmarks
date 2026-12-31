@@ -68,6 +68,8 @@ export class Exporter {
         if (includeLineText === undefined) {
             return false;
         }
+        let advice = groups === undefined
+            ? 'Move the bookmarks to another folder instead, and export them in parts from there.' : 'Choose fewer groups or folders.';
         let name = exportFileName(folders, vscode.workspace.name, new Date());
         let target = await vscode.window.showSaveDialog({
             defaultUri: vscode.Uri.joinPath(exportDirectory(this.globalState), name),
@@ -88,7 +90,7 @@ export class Exporter {
         let text = makeExport(data, includeLineText && this.settings.values.storeLineText);
         if ('problem' in text) {
             void vscode.window.showErrorMessage(
-                `Nothing was exported, as the file could not be imported again: ${text.problem}. Choose fewer groups or folders.`
+                `Nothing was exported, as the file could not be imported again: ${text.problem}. ${advice}`
             );
             return false;
         }

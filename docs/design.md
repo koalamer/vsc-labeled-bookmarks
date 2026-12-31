@@ -26,6 +26,8 @@ The guiding ideas: bookmarks and their data are never lost silently, simple solu
 - **The column** is set when adding, and doesn't follow edits.
 - **Groups:** names are unique and case-sensitive, with at most 40 characters. There is always at least one. Deleting the active one activates the first of the rest.
 - **No undo** for bookmark operations. Deleting several at once asks first. Ticking them in a popup counts as the answer.
+- **Adding many at once:** with several cursors, a question comes first if there would be more new bookmarks than the setting `confirmAddingMoreThan` says (20, or 0 for never). It is there because many can be added by accident, and there is no undo (owner).
+- **Limits:** a workspace can have 5000 bookmarks and 500 groups (owner). Dormant bookmarks and those of missing folders count too. The limits only apply to adding bookmarks, creating groups and importing, and an action that would exceed one is refused as a whole. Loading, undo, pasting, moving, the migration and the carry-over copies are never refused, as that would lose bookmarks.
 - **What can be bookmarked:** text files inside an open folder, remote and virtual ones included. Not notebook cells, unsaved new files, the old side of a diff, or files behind a link that leads out of the folders. That is checked each time a bookmark is added or moved, as a file can be replaced by a link. Removing is always possible.
 
 ## Following lines
@@ -51,6 +53,10 @@ All changes become [line edits](adr/0004-translate-every-change-into-line-edits.
 - VS Code counts an empty line after the last line break, git doesn't. A bookmark that would end up after the end of the file stays on the last line as uncertain.
 - Files that git converts (Git LFS and other filters, `working-tree-encoding`) are handled without git, as their committed versions say nothing about lines.
 - Renames are followed between commits, within the same open folder.
+
+**Links that lead out of the open folders**
+- If a bookmarked file becomes such a link, its bookmarks are left alone (owner): they keep their line and text, and don't follow edits, until it is a normal file again. VS Code opens the file, but nothing of it may be saved. What an edit did before the link was noticed is taken back.
+- It makes no difference whether the target exists, so the bookmarks don't become dormant if it doesn't. Jumping to one says that the link leads out.
 
 **Uncertain and dormant** ([ADR 0006](adr/0006-keep-dormant-bookmarks.md))
 - An uncertain bookmark works like any other: being uncertain is only a signal that it needs the user. Deleting its line deletes it, and cutting and pasting takes it along, still uncertain. It becomes certain by "Confirm Position", by moving it, or when a later check finds the line exactly. Jumping to it isn't enough. If the check before confirming moves it and it is still uncertain, it isn't confirmed: the new line is shown, with a message, as the user has only seen the earlier one.
@@ -138,8 +144,8 @@ Version 1 of the format, in the extension's private folder:
 
 - The preview runs the same code as the import, on a copy of the list, so its numbers can't differ.
 - An import only has to handle files that an export made (owner). The whole file is checked once, before anything is used: a file with anything an export can't contain is refused, with a message that names the first problem and the number of the entry, but nothing of the content. Fields that exports don't have are ignored. The user's own saved data is read by the same code, but single invalid entries are only left out.
-- Limits: 10 MB and 10,000 bookmarks. Only the latest 1000 versions per file are used, so that a bad file can't freeze the editor.
-- An export is checked with the import's code before it is written, as "Export and Delete" relies on it. If it is too large, the placement history is left out. Texts are never cut in the middle of a character such as an emoji, as the check would refuse them.
+- Limits: 10 MB, 5000 bookmarks, 500 groups and 1000 folders. For bookmarks and groups, what the workspace would have afterwards counts too, so "Replace" can still fit. Only the latest 1000 versions per file are used, so that a bad file can't freeze the editor.
+- An export is checked with the import's code before it is written, as "Export and Delete" relies on it. If it is too large, the placement history is left out. If that isn't enough, nothing is exported, and for a missing folder nothing is deleted. Texts are never cut in the middle of a character such as an emoji, as the check would refuse them.
 - "Replace" deletes the placement histories of the replaced bookmarks too. The imported ones can have the same ids, and would be moved back to the old lines.
 - **Folder mapping:** the suggestion is the one under which most of up to 50 sampled files exist. It can point to a subfolder on either side. There is no question if the only open folder with the same name has more than half of them.
 - A bookmark counts as already present if its group has one on the same line with the same label. The owner decided against also recognising known ids (2026-12-30).
@@ -172,12 +178,15 @@ Version 1 of the format, in the extension's private folder:
 An import can come from anyone, and saved data can be changed by any program of the user. A program that can do that can usually read the user's files already, so imports are the bigger risk.
 
 - **Paths** are relative. Absolute paths, `..`, drive letters, backslashes and halves of characters (VS Code fails for those) are rejected, and links are resolved before reading. On Windows, opening `\\server\share` can send the user's login hash to that server.
+- **Links** are followed one by one in `src/storage/links.ts`, and each target is read before anything is looked up there. One on a network share is refused, unless an open folder is on the same share. A link to outside gives the same answer whether its target exists or not. Git isn't run for such a file either.
+- **Only normal files** are read. Reading a named pipe waits forever, and in VS Code 1.97.0, four of them blocked all other reading.
 - **Git ids** are checked before use, as `--output=<file>` in their place makes `git diff` write to any file. A blob id can also name deleted secrets, so text from git is only compared, and never shown or saved.
 - **Git** can run other programs because of a repository's own settings, so it is used only in trusted workspaces, without external diff tools. It is found through the git extension only, as a search could find a `git.exe` in the project.
 - **Untrusted workspaces** can't change the settings `storeLineText` and `useGit`.
 - **Line text** may contain secrets, and is cut to 200 characters. After turning it off, the user is asked whether to delete [what was saved](#storage). It is still kept in memory, for cut and paste.
 - **Labels and hover texts** are plain text. In Markdown, an imported label could run commands or load pictures.
 - **Names in notifications:** VS Code turns `[text](command:…)` in them into a link that runs the command, so each name goes through `escapeLinks`. Modal dialogs show it as text.
+- **Misleading characters:** line breaks, control characters and those that change the direction of the text are shown as `�` by `visibleText`. `escapeLinks`, `escapeIcons` and `pathText` include it. They are not refused, as names of files can contain them (owner).
 - **Names never show icons:** VS Code turns `$(heart)` into an icon in the status bar and in the items of popup lists, but not elsewhere. There, each name, label and line text goes through `escapeIcons`, so that it looks the same everywhere (owner).
 - **Colors and characters** are checked before they get into SVG. In the settings, colors can also be short, such as `#f00` or `#f00a`. Any other length becomes grey.
 

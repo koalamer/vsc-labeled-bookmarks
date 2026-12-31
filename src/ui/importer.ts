@@ -8,14 +8,14 @@ import {
 import {
     bookmarksOfGroup, ExistingGroups, filesOf, ImportPlan, ImportResult, makeDormant, planImport, previewImport, runImport
 } from '../core/import_export';
-import { fileKey, Folder, Group } from '../core/model';
+import { fileKey, Folder, Group, visibleText } from '../core/model';
 import { KeyValueStore } from '../storage/storage';
 import { ignoresCase, WorkspaceFolders } from '../workspace_folders';
 import { confirm } from './dialogs';
 import { exportDirectory, jsonFilter } from './exporter';
 import { chooseSubfolder } from './folder_picker';
 import { Pickers } from './pickers';
-import { countText, escapeIcons, folderName } from './presentation';
+import { countText, escapeIcons, folderName, limitText } from './presentation';
 
 const sampleSize = 50;
 const searchedFiles = 5;
@@ -77,9 +77,19 @@ export class Importer {
             return;
         }
         this.flush();
+        let hasRoom = ({ added, deleted, newGroups }: ImportResult) => {
+            let limit = list.exceededLimit({ bookmarks: added, deleted, groups: newGroups });
+            if (limit !== undefined) {
+                void vscode.window.showWarningMessage(limitText(limit));
+            }
+            return limit === undefined;
+        };
         let preview = previewImport(list, plan, ignoresCase);
         if (preview.added === 0 && preview.newGroups === 0 && plan.replacedGroups.length === 0) {
             void vscode.window.showInformationMessage(['There is nothing to import.', ...describe(preview)].join(' '));
+            return;
+        }
+        if (!hasRoom(preview)) {
             return;
         }
         let details = [...describeRenamed(plan), ...describe(preview)].join('\n');
@@ -91,6 +101,9 @@ export class Importer {
             return;
         }
         this.flush();
+        if (!hasRoom(previewImport(list, plan, ignoresCase))) {
+            return;
+        }
         let { added } = runImport(list, plan, ignoresCase);
         void vscode.window.showInformationMessage(`Imported ${countText(added, 'bookmark')}.`);
     }
@@ -117,7 +130,7 @@ export class Importer {
             { label: 'Replace', detail: 'Delete the bookmarks of the existing groups, and take over the imported icons.', value: 'replace' },
             { label: 'Rename', detail: 'Import them as new groups, such as "default (2)".', value: 'rename' },
         ];
-        let names = existing.slice(0, 3).map(({ name }) => `"${name}"`).join(', ') + (existing.length > 3 ? ', …' : '');
+        let names = existing.slice(0, 3).map(({ name }) => `"${visibleText(name)}"`).join(', ') + (existing.length > 3 ? ', …' : '');
         let choice = (await vscode.window.showQuickPick(items, {
             placeHolder: existing.length === 1 ? `the group ${names} exists already` : `${existing.length} groups exist already: ${names}`,
             ignoreFocusOut: true,
@@ -232,7 +245,7 @@ export class Importer {
             ...items,
             { label: 'Choose a subfolder…', value: 'choose' },
             { label: 'Skip this folder', value: 'skip' },
-        ], { placeHolder: `which folder is "${folder.name}" of the export?`, ignoreFocusOut: true }))?.value;
+        ], { placeHolder: `which folder is "${visibleText(folder.name)}" of the export?`, ignoreFocusOut: true }))?.value;
         if (value !== 'choose') {
             return value;
         }
@@ -249,7 +262,7 @@ export class Importer {
 function describeRenamed({ renamedGroups }: ImportPlan): Array<string> {
     let more = renamedGroups.length - maxShownNames;
     return [
-        ...renamedGroups.slice(0, maxShownNames).map(({ from, to }) => `Group "${from}" is imported as "${to}".`),
+        ...renamedGroups.slice(0, maxShownNames).map(({ from, to }) => visibleText(`Group "${from}" is imported as "${to}".`)),
         ...more > 0 ? [`${countText(more, 'more group')} renamed in the same way.`] : [],
     ];
 }

@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { Folder, FileRef } from '../core/model';
+import { Folder, FileRef, visibleText } from '../core/model';
 import { OpenedWorkspace, restoreOwnCopies, takeCarryOver } from '../open_workspace';
 import { CarryOverOffer } from '../storage/carry_over';
 import { SavedText } from '../storage/storage';
@@ -206,7 +206,7 @@ export class Prompts {
                 list.deleteMissingFolder(id);
             }
         } else if (answer === remove && isMissing()) {
-            if (count() < 2 || await confirm(`Delete the ${count()} bookmarks of the folder "${name}"?`, 'Delete')) {
+            if (count() < 2 || await confirm(`Delete the ${count()} bookmarks of the folder "${visibleText(name)}"?`, 'Delete')) {
                 if (isMissing()) {
                     list.deleteMissingFolder(id);
                 }

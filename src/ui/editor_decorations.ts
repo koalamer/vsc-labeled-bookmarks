@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { BookmarkList } from '../core/bookmark_list';
 import { iconSvg, IconVariant, stackedIconSvg, svgToDataUri } from '../core/icons';
-import { Bookmark, Group } from '../core/model';
+import { Bookmark, Group, visibleText } from '../core/model';
 import { WorkspaceFolders } from '../workspace_folders';
 import { Settings } from './settings';
 import { ViewState } from './view_state';
@@ -118,7 +118,7 @@ export class EditorDecorations {
             rulerColor: '#' + (isActive(front) ? icon.color : icon.color.substring(0, 6) + inactiveAlpha),
             label: this.settings.values.labelStyle === 'none'
                 ? ''
-                : bookmarks.filter(isActive).flatMap(({ label }) => label ?? []).join(', '),
+                : bookmarks.filter(isActive).flatMap(({ label }) => label === undefined ? [] : visibleText(label)).join(', '),
             labelColor: '#' + icon.color,
         };
     }

@@ -24,6 +24,8 @@ Bookmarks with optional labels, organized into groups with their own icons. They
 
 Any text file inside an open folder can be bookmarked. Files outside of all open folders, unsaved new files and notebook cells can't.
 
+If more than 20 bookmarks would be added at once, you are asked first. You can change that number in the [settings](#settings). A workspace can have up to 5000 bookmarks and 500 groups.
+
 A line can have several bookmarks, for example of different groups. It then shows a stacked icon.
 
 ## Navigation
@@ -110,6 +112,7 @@ Bookmarks belong to the workspace, and groups can contain bookmarks from all of 
 * `labeledBookmarks.defaultShape`: the icon shape of new groups
 * `labeledBookmarks.overviewRulerLane`: where bookmarks are marked in the scrollbar
 * `labeledBookmarks.lineEndLabelType`: how labels are shown at the end of the line
+* `labeledBookmarks.confirmAddingMoreThan`: ask before adding more than this many bookmarks at once, which can happen by accident with several cursors. With 0, you are never asked
 * `labeledBookmarks.storeLineText`: save the text of bookmarked lines, see [Privacy](#privacy)
 * `labeledBookmarks.useGit`: use git to keep bookmarks on their lines
 

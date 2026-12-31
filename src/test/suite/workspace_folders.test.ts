@@ -117,6 +117,17 @@ suite('Workspace folders', function () {
 		assert.deepStrictEqual(files.map(isMissing), [true, false]);
 	});
 
+	test('moving to a folder with links reveals nothing outside', async () => {
+		fs.writeFileSync(path.join(directory, 'secret.txt'), '');
+		fs.symlinkSync(path.join('..', 'secret.txt'), path.join(directory, 'two', 'there'));
+		fs.symlinkSync(path.join('..', 'none.txt'), path.join(directory, 'two', 'gone'));
+		add(one, 'there');
+		add(one, 'gone');
+		list.setOpenFolders([two]);
+		await folders.moveMissingFolder(one.id, { folder: two.id, path: '' });
+		assert.deepStrictEqual(list.bookmarks.map(({ state }) => state), ['placed', 'placed']);
+	});
+
 	test('moving the bookmarks of a missing folder', async () => {
 		fs.writeFileSync(path.join(directory, 'two', 'a.txt'), '');
 		add(one);

@@ -45,6 +45,9 @@ export class FileChecks {
     private readonly timers = new Map<string, NodeJS.Timeout>();
     // Files that have to be checked again after the check that is running, as it began too early to know why.
     private readonly forgotten = new Set<string>();
+    // Files that are open, but behind a link that leads out of the open folders. Their bookmarks are left alone,
+    // as nothing of such a file may be saved.
+    private readonly outside = new Set<string>();
     private readonly confirmed = new Set<string>(); // bookmarks placed by the user, but not recorded yet
     private readonly imported = new Map<string, FileRef>(); // files with imported bookmarks, to be checked
     private readonly subscriptions: Array<{ dispose: () => void }>;
@@ -73,6 +76,7 @@ export class FileChecks {
                 // it can still be open under a name in other case
                 if (file !== undefined && this.findDocument(file) === undefined) {
                     this.followed.delete(fileKey(file));
+                    this.outside.delete(fileKey(file));
                     this.list.inFile(file).forEach(({ id }) => this.confirmed.delete(id));
                 }
             }),
@@ -196,6 +200,13 @@ export class FileChecks {
         lines: TextLines, isOutside: boolean, action: () => void
     ) {
         let key = fileKey(file);
+        if (this.outside.has(key)) {
+            // it can be a normal file again
+            if (isOutside) {
+                this.schedule('place ' + key, settleTime, () => { void this.check(file); });
+            }
+            return;
+        }
         let snapshot = this.snapshots.get(key);
         if (!isOutside) {
             action();
@@ -222,6 +233,8 @@ export class FileChecks {
         this.addSnapshot(file, text, unsure, snapshot?.fallback ?? (isFollowed ? 'keep' : 'unchecked'), true);
         this.edited.set(key, document);
         this.schedule('place ' + key, settleTime, () => { void this.run(key); });
+        // at once, so that no text of a file outside is saved until then
+        void this.leaveIfOutside(key, this.snapshots.get(key) as Snapshot);
     }
 
     // Notes which contents the bookmarks belong to, for files that were edited.
@@ -315,7 +328,42 @@ export class FileChecks {
         }
     }
 
+    // If the file is behind a link that leads out of the open folders, its bookmarks get back what they had before
+    // the snapshot, and are left alone from then on.
+    private async leaveIfOutside(key: string, snapshot: Snapshot): Promise<boolean> {
+        if (!await this.folders.leadsOutside(snapshot.file)) {
+            this.outside.delete(key);
+            return false;
+        }
+        this.flush();
+        if (this.isClosed || this.snapshots.get(key) !== snapshot) {
+            return true; // a later snapshot has taken over what was before
+        }
+        this.outside.add(key);
+        this.followed.delete(key);
+        this.edited.delete(key);
+        this.tracker.correct(() => {
+            for (let bookmark of snapshot.bookmarks) {
+                let { id } = bookmark;
+                let before = snapshot.unsure.get(id) ?? bookmark;
+                if (snapshot.movedByUser.has(id)) {
+                    continue;
+                }
+                if (this.list.getBookmark(id) === undefined) {
+                    this.list.restoreBookmark(before);
+                } else {
+                    let { line, column, lineText, presentLineText, state, uncertain } = before;
+                    this.list.setPosition(id, { line, column, lineText, presentLineText, state, uncertain });
+                }
+            }
+        });
+        return true;
+    }
+
     private async place(key: string, snapshot: Snapshot) {
+        if (await this.leaveIfOutside(key, snapshot)) {
+            return;
+        }
         let { file, bookmarks, unsure } = snapshot;
         let lines = splitLines(snapshot.text);
         let tracked = this.list.getTrackedFile(file) ?? { ...file, versions: [], placements: [] };
@@ -571,7 +619,8 @@ export class FileChecks {
         let folder = this.list.getFolder(file.folder);
         let uri = folder === undefined ? undefined : vscode.Uri.parse(folder.uri);
         let git = uri?.scheme === 'file' ? await this.git.getGit() : undefined;
-        if (uri === undefined || git === undefined) {
+        // git must not run in a repository outside either
+        if (uri === undefined || git === undefined || await this.folders.leadsOutside(file)) {
             return undefined;
         }
         let relative = file.path;

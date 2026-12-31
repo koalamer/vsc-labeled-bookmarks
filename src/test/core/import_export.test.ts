@@ -1,13 +1,13 @@
 import * as assert from 'assert';
 import { BookmarkList, ListData } from '../../core/bookmark_list';
-import { maxImportBookmarks, maxImportSize, parseBookmarks, parseImport, serializeExport } from '../../core/data_format';
+import { maxImportFolders, maxImportSize, parseBookmarks, parseImport, serializeExport } from '../../core/data_format';
 import {
     FolderMapping, isClearMapping, mapPath, mappingsToFolder, mappingToSubfolder, rateMappings, sampleFiles, sortMappings
 } from '../../core/folder_mapping';
 import {
     ExistingGroups, exportFileName, ImportChoices, makeDormant, planImport, previewImport, runImport, selectBookmarks
 } from '../../core/import_export';
-import { fileKey, FileRef, maxLabelLength, normalizeLineText } from '../../core/model';
+import { fileKey, FileRef, maxBookmarks, maxGroups, maxLabelLength, normalizeLineText } from '../../core/model';
 import { add, firstGroup, icon, makeList, state } from './helpers';
 
 const options = { includeLineText: true, savedAt: new Date('2026-12-30T16:00:00Z') };
@@ -148,9 +148,9 @@ suite('import and export', () => {
             let bookmarks = (count: number) => JSON.stringify({
                 ...valid, files: [], bookmarks: Array.from({ length: count }, (_, i) => ({ ...valid.bookmarks[0], id: 'b' + i }))
             });
-            assert.strictEqual(parseImport(bookmarks(maxImportBookmarks)).result, 'ok');
+            assert.strictEqual(parseImport(bookmarks(maxBookmarks)).result, 'ok');
             assert.deepStrictEqual(
-                parseImport(bookmarks(maxImportBookmarks + 1)), { result: 'invalid', reason: 'it has more than 10000 bookmarks' }
+                parseImport(bookmarks(maxBookmarks + 1)), { result: 'invalid', reason: 'it has more than 5000 bookmarks' }
             );
             assert.strictEqual(parseImport(JSON.stringify(valid) + ' '.repeat(maxImportSize)).result, 'invalid');
 
@@ -160,6 +160,17 @@ suite('import and export', () => {
             assert.ok(parsed.result === 'ok');
             assert.strictEqual(parsed.data.trackedFiles?.[0].versions.length, 1000);
             assert.deepStrictEqual(parsed.data.trackedFiles[0].placements.map(({ version }) => version), [1499]);
+        });
+
+        test('limits of groups and folders', () => {
+            let make = (groups: number, folders: number) => parseImport(JSON.stringify({
+                format: 'labeled-bookmarks', version: 1, bookmarks: [],
+                groups: Array.from({ length: groups }, (_, i) => ({ id: 'g' + i, name: 'g' + i, ...icon })),
+                folders: Array.from({ length: folders }, (_, i) => ({ id: 'f' + i, name: 'f' })),
+            }));
+            assert.strictEqual(make(maxGroups, maxImportFolders).result, 'ok');
+            assert.deepStrictEqual(make(maxGroups + 1, 1), { result: 'invalid', reason: 'it has more than 500 groups' });
+            assert.deepStrictEqual(make(1, maxImportFolders + 1), { result: 'invalid', reason: 'it has more than 1000 folders' });
         });
 
         test('a file with bookmarks can be read without the history', () => {

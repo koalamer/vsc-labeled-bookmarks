@@ -4,6 +4,7 @@ import { GroupIcon, parseColor, Shape, vectorShapes } from '../core/model';
 
 const section = 'labeledBookmarks';
 const defaultColor = '00ddddff';
+const defaultConfirmCount = 20;
 
 export type LabelStyle = 'none' | 'bordered' | 'inverse';
 
@@ -19,6 +20,7 @@ export interface SettingValues {
     readonly defaultShape: Shape;
     readonly overviewRulerLane: vscode.OverviewRulerLane | undefined;
     readonly labelStyle: LabelStyle;
+    readonly confirmAddingMoreThan: number; // 0: never ask
     readonly storeLineText: boolean;
     readonly useGit: boolean;
 }
@@ -92,6 +94,7 @@ function readSettings(): SettingValues {
         left: vscode.OverviewRulerLane.Left,
         right: vscode.OverviewRulerLane.Right,
     };
+    let confirmCount = configuration.get<unknown>('confirmAddingMoreThan');
     let labelStyle = configuration.get<unknown>('lineEndLabelType');
     return {
         colors: colors.length > 0 ? colors : [{ name: 'teal', value: defaultColor }],
@@ -103,6 +106,7 @@ function readSettings(): SettingValues {
         defaultShape: vectorShapes.find(shape => shape === configuration.get('defaultShape')) ?? 'bookmark',
         overviewRulerLane: lanes[configuration.get<string>('overviewRulerLane') ?? 'center'],
         labelStyle: labelStyle === 'none' || labelStyle === 'inverse' ? labelStyle : 'bordered',
+        confirmAddingMoreThan: typeof confirmCount === 'number' && confirmCount >= 0 ? confirmCount : defaultConfirmCount,
         storeLineText: configuration.get('storeLineText') !== false,
         useGit: configuration.get('useGit') !== false,
     };

@@ -5,6 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { BookmarkList } from '../../core/bookmark_list';
+import { maxBookmarks } from '../../core/model';
 import { ChangeTracker } from '../../core/change_tracker';
 import { parseImport } from '../../core/data_format';
 import { FileChecks } from '../../file_checks';
@@ -240,6 +241,24 @@ suite('Export and import', function () {
 		await third.importer.importBookmarks();
 		assert.strictEqual(messages[1], closed);
 		assert.strictEqual(third.list.bookmarks.length, 0);
+	});
+
+	test('the limit counts what is there after the import', async () => {
+		let name = path.basename(directory) + '/src/a [1].txt';
+		fs.writeFileSync(file, exportFile('other', [name]));
+		let target = open();
+		target.list.change('user', () => {
+			for (let i = 0; i < maxBookmarks; i++) {
+				add(target, i + 10);
+			}
+		});
+		answers = [chooseFile, pick('Merge')];
+		await target.importer.importBookmarks();
+		assert.match(messages.splice(0).join(), /^A workspace can have at most 5000 bookmarks/);
+		assert.strictEqual(target.list.bookmarks.length, maxBookmarks);
+		answers = [chooseFile, pick('Replace'), () => 'Replace', () => 'Import'];
+		await target.importer.importBookmarks();
+		assert.strictEqual(target.list.bookmarks.length, 1);
 	});
 
 	test('the confirmation shows the new names of renamed groups', async () => {

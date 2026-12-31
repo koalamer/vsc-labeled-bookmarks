@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { BookmarkList } from '../core/bookmark_list';
 import { ChangeTracker } from '../core/change_tracker';
-import { Bookmark, FileRef, Group, maxGroupNameLength, normalizeLineText } from '../core/model';
+import { Bookmark, FileRef, Group, maxGroupNameLength, normalizeLineText, visibleText } from '../core/model';
 import { findAgain, linesForLabel, parseLabelInput, planToggle, suggestLabel, TogglePlan } from '../core/toggle';
 import { EditEvents } from '../edit_events';
 import { FileChecks } from '../file_checks';
@@ -13,7 +13,7 @@ import { Exporter } from './exporter';
 import { Importer } from './importer';
 import { Navigator } from './navigator';
 import { Pickers } from './pickers';
-import { countText, escapeLinks, pathText } from './presentation';
+import { countText, escapeLinks, limitText, pathText } from './presentation';
 import { Settings } from './settings';
 import { BookmarkTreeView, bookmarksBelow, TreeNode } from './tree_view';
 import { ViewState } from './view_state';
@@ -129,10 +129,26 @@ export class Commands {
             if (!await this.canAdd(file)) {
                 return;
             }
-            lines = findLines(document, lines);
+            let isAsked = this.mustConfirm(plan.lines.length);
+            if (isAsked) {
+                if (!this.hasRoom(plan.lines.length) || !await confirmAdding(plan.lines.length)) {
+                    return;
+                }
+                let present = await this.findLinesAgain(place);
+                if (present === undefined) {
+                    this.showUnavailable(file);
+                    return;
+                }
+                ({ file, lines } = present);
+            } else {
+                lines = findLines(document, lines);
+            }
             plan = makePlan();
-            // the bookmarks can be on other lines than the user meant
-            if (plan.action !== 'add' && lines.some(({ uncertain }) => uncertain)) {
+            // the bookmarks can be on other lines than the user meant, or were added while the question was open
+            if (plan.action !== 'add' && (isAsked || lines.some(({ uncertain }) => uncertain))) {
+                return;
+            }
+            if (plan.action === 'add' && !this.hasRoom(plan.lines.length)) {
                 return;
             }
         }
@@ -167,14 +183,27 @@ export class Commands {
         if (label === '' && groupName === '') {
             return;
         }
+        // which lines get a bookmark. A new group has none yet.
+        let findFree = ({ file, lines }: Pick<CursorPlace, 'file' | 'lines'>): ReadonlyArray<number> => {
+            let numbers = lines.map(({ line }) => line);
+            let group = groupName === '' ? list.activeGroup : list.findGroup(groupName);
+            return label === '' ? [] : group === undefined ? numbers : linesForLabel(list, file, numbers, group.id, label);
+        };
+        let hasRoom = (count: number) => this.hasRoom(count, groupName !== '' && list.findGroup(groupName) === undefined ? 1 : 0);
+        let count = findFree(place).length;
+        if (!hasRoom(count) || this.mustConfirm(count) && !await confirmAdding(count)) {
+            return;
+        }
         let present = label === '' ? place : await this.findLinesAgain(place);
         if (present === undefined) {
-            void vscode.window.showWarningMessage(
-                `${escapeLinks(pathText(list, place.file))} is not available any more, so no bookmark was added.`
-            );
+            this.showUnavailable(place.file);
             return;
         }
         let { file, lines } = present;
+        let free = findFree(present);
+        if (!hasRoom(free.length)) {
+            return;
+        }
         list.change('user', () => {
             if (groupName !== '') {
                 list.setActiveGroup(
@@ -184,7 +213,6 @@ export class Commands {
             if (label === '') {
                 return;
             }
-            let free = linesForLabel(list, file, lines.map(({ line }) => line), list.activeGroup.id, label);
             this.addBookmarks(file, lines.filter(({ line }) => free.includes(line)), list.activeGroup, label);
             if (free.length === 0) {
                 void vscode.window.showInformationMessage(
@@ -192,6 +220,26 @@ export class Commands {
                 );
             }
         });
+    }
+
+    private mustConfirm(count: number): boolean {
+        let { confirmAddingMoreThan } = this.services.settings.values;
+        return confirmAddingMoreThan > 0 && count > confirmAddingMoreThan;
+    }
+
+    // Shows a message if the workspace can't have this many more.
+    private hasRoom(bookmarks: number, groups: number = 0): boolean {
+        let limit = this.services.list.exceededLimit({ bookmarks, groups });
+        if (limit !== undefined) {
+            void vscode.window.showWarningMessage(limitText(limit));
+        }
+        return limit === undefined;
+    }
+
+    private showUnavailable(file: FileRef) {
+        void vscode.window.showWarningMessage(
+            `${escapeLinks(pathText(this.services.list, file))} is not available any more, so no bookmark was added.`
+        );
     }
 
     private addBookmarks(file: FileRef, lines: ReadonlyArray<CursorLine>, group: Group, label: string | undefined) {
@@ -315,7 +363,7 @@ export class Commands {
             return;
         }
         let picked = await pickers.pickBookmarks(this.placed(source), {
-            placeHolder: `move bookmarks from ${source.name} into ${target.name}`, showGroups: false, preview: false,
+            placeHolder: visibleText(`move bookmarks from ${source.name} into ${target.name}`), showGroups: false, preview: false,
         });
         this.moveAll(picked ?? [], target);
     }
@@ -435,7 +483,7 @@ export class Commands {
             validateInput: value => value.trim() === '' || list.findGroup(value.trim()) !== undefined
                 ? undefined : this.groupNameProblem(value.trim()),
         }))?.trim();
-        if (name) {
+        if (name && this.hasRoom(0, list.findGroup(name) === undefined ? 1 : 0)) {
             list.change('user', () => list.setActiveGroup(
                 (list.findGroup(name) ?? list.addGroup(name, settings.newGroupIcon(list.groups))).id
             ));
@@ -488,7 +536,7 @@ export class Commands {
                 ...dormant > 0 ? [`Dormant: ${dormant}.`] : [],
                 ...missing > 0 ? [`In folders that are no longer part of the workspace: ${missing}.`] : [],
             ];
-            let name = groups.length === 1 ? `the group "${groups[0].name}"` : countText(groups.length, 'group');
+            let name = groups.length === 1 ? `the group "${visibleText(groups[0].name)}"` : countText(groups.length, 'group');
             if (!await confirm(
                 `Delete ${name} with ${countText(total, 'bookmark')}?`, 'Delete', details.join('\n') || undefined
             )) {
@@ -598,6 +646,13 @@ export class Commands {
             default: return undefined;
         }
     }
+}
+
+function confirmAdding(count: number): Promise<boolean> {
+    return confirm(
+        `Add ${countText(count, 'bookmark')}?`, 'Add',
+        'Each line with a cursor gets one. The setting labeledBookmarks.confirmAddingMoreThan decides when you are asked.'
+    );
 }
 
 function refusal({ uri, isUntitled }: vscode.TextDocument): string {

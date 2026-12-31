@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import { execFileSync } from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { BookmarkList, ListData } from '../../core/bookmark_list';
@@ -629,5 +630,109 @@ suite('Files changed by other programs', function () {
 		assert.strictEqual(editor.document.lineAt(10).text, 'yy');
 		gate.open();
 		await until('blank:11');
+	});
+
+	suite('links that lead out of the folders', () => {
+		let outside: string;
+
+		setup(() => {
+			outside = fs.mkdtempSync(path.join(os.tmpdir(), 'lbm-outside-'));
+			fs.writeFileSync(path.join(outside, 'x.txt'), 'SECRET\n'.repeat(40));
+		});
+
+		teardown(async () => {
+			await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+			await removeFolder(outside);
+		});
+
+		function replaceByLink() {
+			fs.unlinkSync(path.join(directory, 'a.txt'));
+			fs.symlinkSync(path.join(outside, 'x.txt'), path.join(directory, 'a.txt'));
+		}
+
+		// as after a start, with one bookmark that has no text and one that has
+		function load() {
+			let { id: folder } = list.folders.find(({ name }) => name === 'other') ?? assert.fail();
+			let [group] = list.groups;
+			let bookmark = { ...ref(), folder, group: group.id, column: 0, state: 'placed', uncertain: false } as const;
+			let data: ListData = {
+				folders: list.folders, groups: [group], bookmarks: [
+					{ ...bookmark, id: 'a', line: 3, label: 'a' }, { ...bookmark, id: 'b', line: 5, label: 'b', lineText: 'L5' }
+				]
+			};
+			close();
+			connect(data);
+		}
+
+		let hasSecret = () => JSON.stringify(list.getData()).includes('SECRET');
+
+		test('bookmarks of an open file are left alone', async () => {
+			write(text());
+			replaceByLink();
+			load();
+			let editor = await open();
+			await checks.check(ref());
+			assert.deepStrictEqual([state(), hasSecret()], ['a:3 b:5', false]);
+			await editor.edit(edit => {
+				edit.insert(new vscode.Position(0, 0), 'new\n');
+				edit.insert(new vscode.Position(3, 0), 'x');
+			});
+			await editor.document.save();
+			await sleep(700);
+			assert.deepStrictEqual([state(), hasSecret()], ['a:3 b:5', false]);
+		});
+
+		test('an open file is replaced by a link, and is a normal one again later', async () => {
+			write(text());
+			load();
+			await open();
+			await checks.check(ref());
+			assert.strictEqual(state(), 'a:3 b:5');
+			replaceByLink();
+			let document = vscode.window.activeTextEditor?.document ?? assert.fail();
+			for (let i = 0; i < 80 && !document.getText().includes('SECRET'); i++) {
+				await sleep(100);
+			}
+			assert.ok(document.getText().includes('SECRET'));
+			await sleep(1000);
+			assert.deepStrictEqual([state(), hasSecret()], ['a:3 b:5', false]);
+
+			fs.unlinkSync(path.join(directory, 'a.txt'));
+			write('new\n' + text());
+			await until('a:4 b:6');
+		});
+
+		test('git isn\'t used for a file outside, even if it is missing', async () => {
+			let used = 0;
+			fs.symlinkSync(outside, path.join(directory, 'link'));
+			execFileSync('git', ['init', '-q'], { cwd: outside });
+			close();
+			let access = new GitAccess(settings);
+			connect({ folders: [], groups: [], bookmarks: [] }, {
+				getGit: async () => {
+					let git = await access.getGit() ?? assert.fail();
+					return new Proxy(git, {
+						get: (target, name) => {
+							let member = Reflect.get(target, name);
+							return typeof member !== 'function' ? member : (...args: Array<unknown>) => {
+								used++;
+								return member.apply(target, args);
+							};
+						}
+					});
+				}
+			});
+			list.addBookmark({
+				...ref('link/none.txt'), group: list.activeGroup.id, line: 0, column: 0, label: 'x', lineText: 'x'
+			});
+			let id = 'a'.repeat(40);
+			list.setTrackedFile({
+				...ref('link/none.txt'), versions: [{ id: 1, blob: id, commit: id, path: ref('link/none.txt').path }],
+				placements: [{ bookmark: list.bookmarks[0].id, version: 1, line: 0, confirmed: true }]
+			});
+			await checks.checkAll();
+			await checks.fileIsMissing(ref('link/none.txt'));
+			assert.strictEqual(used, 0);
+		});
 	});
 });

@@ -5,6 +5,7 @@ import { BookmarkList } from './core/bookmark_list';
 import { IgnoresCase, OpenFolder, relativePath } from './core/locations';
 import { FileRef, fileKey, Folder, isSafeRelativePath, isSameName } from './core/model';
 import { findIgnoresCase } from './storage/folder_case';
+import { checkLocalFile, LocalFileCheck } from './storage/links';
 
 // Disks on Windows and macOS usually don't tell upper and lower case apart. This is the system
 // the files are on, as the extension runs there in remote windows too.
@@ -40,8 +41,9 @@ export async function learnCase() {
     }
 }
 
+// 'outside' if a link leads out of the open folders, whether anything is there or not.
 // 'unknown' if it can't be checked now, for example because a disk or a remote folder can't be reached.
-export type FileCheck = 'ok' | 'missing' | 'outside' | 'unknown';
+export type FileCheck = LocalFileCheck;
 
 // Turns locations into a folder with a relative path and back. Everything that needs a location uses this.
 export class WorkspaceFolders {
@@ -114,28 +116,14 @@ export class WorkspaceFolders {
     }
 
     // To be called before a file is read. Symbolic links inside a folder can lead out of it.
-    public async checkFile(file: FileRef): Promise<FileCheck> {
-        let uri = this.getUri(file);
-        if (uri === undefined) {
-            return 'outside';
-        }
-        if (uri.scheme !== 'file') {
-            let folder = this.list.getFolder(file.folder) as Folder;
-            return findFile(uri, () => isFolderThere(folder));
-        }
+    public checkFile(file: FileRef): Promise<FileCheck> {
+        return fileChecker(this.list.folders)(file);
+    }
 
-        let realPaths = new Map(await Promise.all(
-            this.list.folders.filter(folder => vscode.Uri.parse(folder.uri).scheme === 'file').map(async ({ id, uri }) =>
-                [id, await fs.realpath(vscode.Uri.parse(uri).fsPath).catch(() => undefined)] as const
-            )
-        ));
-        try {
-            let target = await fs.realpath(uri.fsPath);
-            return [...realPaths.values()].some(folder => folder !== undefined && isInside(target, folder)) ? 'ok' : 'outside';
-        } catch (error) {
-            let isGone = ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '');
-            return isGone && realPaths.get(file.folder) !== undefined ? 'missing' : 'unknown';
-        }
+    // For documents that are open already, as VS Code opens files behind links too. Faster than checkFile for virtual
+    // folders, which have no links that could be followed.
+    public async leadsOutside(file: FileRef): Promise<boolean> {
+        return this.getUri(file)?.scheme === 'file' && await this.checkFile(file) === 'outside';
     }
 
     // The files, by fileKey, that are missing or behind a link that leads out of the open folders. The two are not told
@@ -209,32 +197,52 @@ export function locatePath(fsPath: string, folders: ReadonlyArray<Folder>): File
 }
 
 // Tells which of the files are certainly gone. Those that can't be checked now, for example because
-// a remote folder can't be reached, don't count.
+// a remote folder can't be reached, don't count, and neither do those behind a link that leads outside.
 export async function findMissingFiles(
     files: ReadonlyArray<FileRef>, folders: ReadonlyArray<Folder>
 ): Promise<(file: FileRef) => boolean> {
-    let uris = new Map<string, { uri: vscode.Uri, folder: string }>();
-    for (let file of files) {
-        let uri = getUri(file, folders);
-        if (uri !== undefined) {
-            uris.set(fileKey(file), { uri, folder: file.folder });
-        }
-    }
-
-    let checks = new Map<string, Promise<boolean>>(); // each folder only once
-    let isThere = (id: string) => {
-        let folder = folders.find(folder => folder.id === id) as Folder;
-        let check = checks.get(id) ?? isFolderThere(folder);
-        checks.set(id, check);
-        return check;
-    };
+    let check = fileChecker(folders);
     let missing = new Set<string>();
-    await Promise.all([...uris].map(async ([key, { uri, folder }]) => {
-        if (await findFile(uri, () => isThere(folder)) === 'missing') {
+    await Promise.all([...new Map(files.map(file => [fileKey(file), file]))].map(async ([key, file]) => {
+        if (await check(file) === 'missing') {
             missing.add(key);
         }
     }));
     return file => missing.has(fileKey(file));
+}
+
+// Looks at each folder only once, so the result is for files that are checked together.
+function fileChecker(folders: ReadonlyArray<Folder>): (file: FileRef) => Promise<FileCheck> {
+    let areThere = new Map<string, Promise<boolean>>();
+    let isThere = (folder: Folder) => {
+        let result = areThere.get(folder.id) ?? isFolderThere(folder);
+        areThere.set(folder.id, result);
+        return result;
+    };
+    let realPaths: Promise<ReadonlyMap<string, string>> | undefined;
+    return async file => {
+        let uri = getUri(file, folders);
+        if (uri === undefined) {
+            return 'outside';
+        }
+        if (uri.scheme !== 'file') {
+            return findFile(uri, () => isThere(folders.find(({ id }) => id === file.folder) as Folder));
+        }
+        realPaths ??= findRealPaths(folders);
+        let paths = await realPaths;
+        let folder = paths.get(file.folder);
+        return folder === undefined ? 'unknown' : checkLocalFile(folder, file.path, [...paths.values()]);
+    };
+}
+
+// Of the local folders that can be reached, by id.
+async function findRealPaths(folders: ReadonlyArray<Folder>): Promise<ReadonlyMap<string, string>> {
+    let paths = await Promise.all(folders.map(async ({ id, uri }): Promise<Array<[string, string]>> => {
+        let { scheme, fsPath } = vscode.Uri.parse(uri);
+        let real = scheme === 'file' ? await fs.realpath(fsPath).catch(() => undefined) : undefined;
+        return real === undefined ? [] : [[id, real]];
+    }));
+    return new Map(paths.flat());
 }
 
 // A file is only missing if its folder can be reached. If a disk isn't connected, nothing is found on it either.
@@ -255,11 +263,6 @@ async function isFolderThere({ uri }: Folder): Promise<boolean> {
     } catch {
         return false;
     }
-}
-
-function isInside(target: string, folder: string): boolean {
-    let relative = path.relative(folder, target);
-    return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
 }
 
 function getUri(file: FileRef, folders: ReadonlyArray<Folder>): vscode.Uri | undefined {

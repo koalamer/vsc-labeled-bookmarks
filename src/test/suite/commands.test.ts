@@ -6,7 +6,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { BookmarkList } from '../../core/bookmark_list';
 import { ChangeTracker } from '../../core/change_tracker';
-import { Bookmark, FileRef, normalizeLineText } from '../../core/model';
+import { Bookmark, FileRef, maxBookmarks, maxGroups, normalizeLineText } from '../../core/model';
 import { EditEvents } from '../../edit_events';
 import { FileChecks } from '../../file_checks';
 import { GitAccess } from '../../git_access';
@@ -341,6 +341,97 @@ suite('Commands', function () {
 			assert.ok(box !== undefined);
 			assert.strictEqual(list.groups.length, 1);
 			assert.strictEqual(shape(), 'bookmark ');
+		});
+	});
+
+	suite('adding many at once', () => {
+		let answer: (() => Promise<string | undefined>) | undefined;
+		let questions: Array<string>;
+
+		setup(() => {
+			questions = [];
+			answer = undefined;
+			window.showWarningMessage = async (text, options) => {
+				(options?.modal ? questions : messages).push(text);
+				return options?.modal ? answer?.() : undefined;
+			};
+		});
+
+		function limitTo(confirmAddingMoreThan: number) {
+			settings.values = { ...settings.values, confirmAddingMoreThan };
+		}
+
+		async function openWithCursors(count: number): Promise<vscode.TextEditor> {
+			write('a.txt');
+			let editor = await open('a.txt');
+			editor.selections = [...Array(count).keys()].map(line => new vscode.Selection(line, 0, line, 0));
+			return editor;
+		}
+
+		test('is only done after a confirmation', async () => {
+			limitTo(3);
+			await openWithCursors(4);
+			input = async () => 'x';
+			for (let command of ['toggleBookmark', 'toggleLabeledBookmark']) {
+				await run(command);
+				assert.deepStrictEqual([questions.splice(0), list.bookmarks.length], [['Add 4 bookmarks?'], 0], command);
+			}
+			answer = async () => 'Add';
+			await run('toggleBookmark');
+			assert.strictEqual(list.bookmarks.length, 4);
+			await run('toggleBookmark');
+			assert.strictEqual(list.bookmarks.length, 0, 'removing');
+			await run('toggleLabeledBookmark');
+			assert.strictEqual(list.bookmarks.length, 4);
+			assert.strictEqual(questions.length, 2);
+		});
+
+		test('no question up to the number, or if it is 0', async () => {
+			for (let [limit, count] of [[3, 3], [0, 20]]) {
+				limitTo(limit);
+				await openWithCursors(count);
+				await run('toggleBookmark');
+				assert.strictEqual(list.bookmarks.length, count);
+				await run('toggleBookmark');
+			}
+			assert.deepStrictEqual(questions, []);
+		});
+
+		test('the file changes while the question is open', async () => {
+			limitTo(1);
+			let editor = await openWithCursors(2);
+			answer = async () => {
+				await editor.edit(edit => edit.insert(new vscode.Position(0, 0), 'new\n'));
+				return 'Add';
+			};
+			await run('toggleBookmark');
+			assert.strictEqual(describe(), 'a.txt:1 - L0, a.txt:2 - L1');
+		});
+
+		test('nothing is added above the limits', async () => {
+			await openWithCursors(2);
+			list.change('user', () => {
+				for (let i = 0; i < maxBookmarks - 1; i++) {
+					add('b.txt', i);
+				}
+				for (let i = list.groups.length; i < maxGroups; i++) {
+					list.addGroup('g' + i, icon);
+				}
+			});
+			input = async () => 'x';
+			await run('toggleBookmark');
+			await run('toggleLabeledBookmark');
+			input = async () => '@@new';
+			await run('toggleLabeledBookmark');
+			input = async () => 'new';
+			await run('addGroup');
+			assert.deepStrictEqual(messages.map(text => /at most (\d+ \w+)/.exec(text)?.[1]), [
+				'5000 bookmarks', '5000 bookmarks', '500 groups', '500 groups'
+			]);
+			assert.deepStrictEqual([list.bookmarks.length, list.groups.length], [maxBookmarks - 1, maxGroups]);
+			input = async () => 'g7';
+			await run('addGroup');
+			assert.strictEqual(list.activeGroup.name, 'g7');
 		});
 	});
 

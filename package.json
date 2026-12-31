@@ -2,7 +2,7 @@
   "name": "labeled-bookmarks",
   "displayName": "Labeled Bookmarks",
   "description": "Bookmarks, multiple groups, customizable visuals",
-  "version": "1.99.0",
+  "version": "1.99.1",
   "publisher": "koalamer",
   "icon": "resources/vsc-labeled-bookmarks-logo.png",
   "repository": {
@@ -373,6 +373,12 @@
             "bordered",
             "inverse"
           ]
+        },
+        "labeledBookmarks.confirmAddingMoreThan": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 20,
+          "description": "Ask before adding more than this many bookmarks at once, which can happen by accident with several cursors. With 0, you are never asked."
         },
         "labeledBookmarks.storeLineText": {
           "type": "boolean",

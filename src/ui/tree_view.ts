@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { BookmarkList } from '../core/bookmark_list';
-import { Bookmark, FileRef, fileKey, getPresentLineText, Group, isSameFile } from '../core/model';
+import { Bookmark, FileRef, fileKey, getPresentLineText, Group, isSameFile, visibleText } from '../core/model';
 import { findNearest, Place } from '../core/navigation';
 import { WorkspaceFolders } from '../workspace_folders';
 import { bookmarkIconUri, folderName, iconUri, pathText, sortedGroups } from './presentation';
@@ -125,12 +125,12 @@ class SectionProvider implements vscode.TreeDataProvider<TreeNode> {
     }
 
     private groupItem(group: Group | undefined, { section }: GroupNode): vscode.TreeItem {
-        let item = new vscode.TreeItem(group?.name ?? '', section === 'inactiveGroups'
+        let item = new vscode.TreeItem(visibleText(group?.name ?? ''), section === 'inactiveGroups'
             ? vscode.TreeItemCollapsibleState.Collapsed
             : vscode.TreeItemCollapsibleState.Expanded);
         if (group !== undefined) {
             item.iconPath = iconUri(group);
-            item.tooltip = `Group "${group.name}"`;
+            item.tooltip = `Group "${visibleText(group.name)}"`;
             item.contextValue = section === 'dormant' ? 'dormantGroup'
                 : group.id === this.list.activeGroup.id ? 'activeGroup' : 'group';
         }
@@ -139,7 +139,7 @@ class SectionProvider implements vscode.TreeDataProvider<TreeNode> {
 
     private fileItem({ file, section }: FileNode): vscode.TreeItem {
         let item = new vscode.TreeItem(
-            file.path.substring(file.path.lastIndexOf('/') + 1),
+            visibleText(file.path.substring(file.path.lastIndexOf('/') + 1)),
             section === 'files' ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.Expanded
         );
         item.resourceUri = this.folders.getUri(file);
@@ -154,12 +154,12 @@ class SectionProvider implements vscode.TreeDataProvider<TreeNode> {
         if (bookmark === undefined) {
             return new vscode.TreeItem('');
         }
-        let label = (bookmark.line + 1) + (bookmark.label === undefined ? '' : ': ' + bookmark.label);
+        let label = (bookmark.line + 1) + (bookmark.label === undefined ? '' : ': ' + visibleText(bookmark.label));
         let isDormant = bookmark.state === 'dormant';
         let state = isDormant ? 'dormant' : bookmark.uncertain ? 'uncertain' : '';
         let item = new vscode.TreeItem(label);
         item.iconPath = bookmarkIconUri(this.list, bookmark);
-        item.description = [state, getPresentLineText(bookmark)].filter(Boolean).join(' · ');
+        item.description = [state, visibleText(getPresentLineText(bookmark) ?? '')].filter(Boolean).join(' · ');
         item.tooltip = `${pathText(this.list, bookmark)}: ${label}` + (state === '' ? '' : ` (${state})`);
         item.contextValue = state === '' ? 'bookmark' : state + 'Bookmark';
         if (!isDormant) {
