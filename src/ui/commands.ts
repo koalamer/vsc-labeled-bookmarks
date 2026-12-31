@@ -7,7 +7,7 @@ import { EditEvents } from '../edit_events';
 import { FileChecks } from '../file_checks';
 import { deleteOldData, hasOldData, readOldData } from '../open_workspace';
 import { KeyValueStore } from '../storage/storage';
-import { getOpenFolders, ignoreCase, WorkspaceFolders } from '../workspace_folders';
+import { getOpenFolders, ignoresCase, WorkspaceFolders } from '../workspace_folders';
 import { confirm } from './dialogs';
 import { Exporter } from './exporter';
 import { Importer } from './importer';
@@ -544,8 +544,8 @@ export class Commands {
         }
         let { data, migration } = old;
         let { added, alreadyPresent } = list.change('import', () => {
-            let result = list.merge(data, ignoreCase);
-            list.updateFolders(getOpenFolders(), ignoreCase);
+            let result = list.merge(data, ignoresCase);
+            list.updateFolders(getOpenFolders(), ignoresCase);
             return result;
         });
         void vscode.window.showInformationMessage([

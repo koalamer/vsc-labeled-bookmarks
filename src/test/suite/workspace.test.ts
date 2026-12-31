@@ -8,7 +8,7 @@ import { CarryOver } from '../../storage/carry_over';
 import { Exporter } from '../../ui/exporter';
 import { Prompts } from '../../ui/prompts';
 import { Settings } from '../../ui/settings';
-import { ignoreCase } from '../../workspace_folders';
+import { systemIgnoresCase } from '../../workspace_folders';
 import { removeFolder } from './remove';
 
 const icon = { shape: 'bookmark', color: '00ddddff', unicodeMarker: '' } as const;
@@ -150,7 +150,7 @@ suite('Opening a workspace', function () {
 	test('taking over the bookmarks of a folder that was open alone', async () => {
 		let inner = { name: 'inner', uri: vscode.Uri.joinPath(outer.uri, 'inner').toString() };
 		let copy = new CarryOver(path.join(directory, 'global', 'carry-over'), {
-			folders: [inner], workspaceFile: undefined, isUntitled: false, ignoreCase
+			folders: [inner], workspaceFile: undefined, isUntitled: false, ignoreCase: systemIgnoresCase
 		});
 		await copy.save(JSON.stringify({
 			format: 'labeled-bookmarks', version: 1,

@@ -9,7 +9,7 @@ const inner = { name: 'inner', uri: 'file:///w/outer/sub%20dir/inner' };
 const other = { name: 'other', uri: 'file:///w/other' };
 
 function open(list: BookmarkList, ...folders: Array<{ name: string, uri: string }>) {
-    list.updateFolders(folders, false);
+    list.updateFolders(folders, () => false);
 }
 
 function folderId(list: BookmarkList, name: string): string {
@@ -49,6 +49,10 @@ suite('folders', () => {
         }
         assert.strictEqual(relativePath('file:///c%3A/Work', 'file:///c%3A/work/Src/A.ts', true), 'Src/A.ts');
         assert.strictEqual(relativePath('vfs://x/Work', 'vfs://x/work/a', true), undefined);
+        // letters outside ASCII are escaped: "É" is %C3%89 and "é" is %C3%A9
+        assert.strictEqual(relativePath('file:///%C3%89t%C3%A9', 'file:///%C3%A9T%C3%89/A%20%C3%89', true), 'A É');
+        assert.strictEqual(relativePath('file:///%C3%89', 'file:///%C3%A9/a', false), undefined);
+        assert.strictEqual(relativePath('file:///%C3%89', 'file:///%C3%89a/a', true), undefined);
     });
 
     test('moving a path along with a folder', () => {
@@ -56,10 +60,13 @@ suite('folders', () => {
         assert.strictEqual(rebasePath('a/b', 'a', ''), 'b');
         assert.strictEqual(rebasePath('a/b', 'a/b', 'c'), 'c');
         assert.strictEqual(rebasePath('ab/c', 'a', ''), undefined);
+        assert.strictEqual(rebasePath('A/É/C', 'a/é', 'X'), undefined);
+        assert.strictEqual(rebasePath('A/É/C', 'a/é', 'X', true), 'X/C');
+        assert.strictEqual(rebasePath('A/É', 'a/é/c', 'X', true), undefined);
     });
 
     test('folders inside others and repeated ones are left out', () => {
-        assert.deepStrictEqual(outermostFolders([inner, other, outer, outer], false), [other, outer]);
+        assert.deepStrictEqual(outermostFolders([inner, other, outer, outer], () => false), [other, outer]);
     });
 
     test('a folder keeps its id when it is renamed in VS Code, reordered, or removed and added again', () => {
@@ -111,6 +118,48 @@ suite('folders', () => {
         assert.strictEqual(places(list), 'outer/sub dir/inner/a.ts outer/b.ts');
     });
 
+    test('upper and lower case, on a disk that tells them apart and on one that doesn\'t', () => {
+        let work = { name: 'work', uri: 'file:///w/Work' };
+        let [sub, otherWork] = [{ name: 'sub', uri: 'file:///w/work/SUB' }, { name: 'other work', uri: 'file:///w/work' }];
+        for (let ignoreCase of [true, false]) {
+            let update = (...folders: Array<{ name: string, uri: string }>) => list.updateFolders(folders, () => ignoreCase);
+            let list = emptyList(work);
+            let tracked: TrackedFile = {
+                folder: folderId(list, 'work'), path: 'Sub/a.ts',
+                versions: [{ id: 1, blob: 'a'.repeat(40), path: 'sub/old.ts' }], placements: [],
+            };
+            let { id } = add(list, 1, { folder: tracked.folder, path: tracked.path });
+            list.setTrackedFile({ ...tracked, placements: [{ bookmark: id, version: 1, line: 1, confirmed: true }] });
+
+            update(sub);
+            assert.strictEqual(places(list), ignoreCase ? 'sub/a.ts' : '');
+            assert.strictEqual(list.missingFolders.length, ignoreCase ? 0 : 1);
+            if (ignoreCase) {
+                assert.deepStrictEqual(list.trackedFiles.map(({ path, versions }) => [path, versions[0].path]), [['a.ts', 'old.ts']]);
+            }
+            update(work);
+            assert.strictEqual(places(list), ignoreCase ? 'work/SUB/a.ts' : 'work/Sub/a.ts');
+            update(otherWork);
+            assert.strictEqual(places(list), ignoreCase ? 'other work/SUB/a.ts' : '');
+        }
+    });
+
+    test('each folder is compared as its own disk does it', () => {
+        let folders = ['file:///one/Work', 'file:///one/work', 'file:///two/Work', 'file:///two/work/sub']
+            .map(uri => ({ name: uri, uri }));
+        let ignoresCase = (uri: string) => uri.startsWith('file:///two');
+        assert.deepStrictEqual(outermostFolders(folders, ignoresCase), folders.slice(0, 3));
+
+        let list = new BookmarkList({ folders: [], groups: [], bookmarks: [] }, firstGroup);
+        list.updateFolders([folders[0], folders[2]], ignoresCase);
+        let data = {
+            folders: [{ ...folders[1], id: 'x' }, { name: 'y', id: 'y', uri: 'file:///two/work' }],
+            groups: [{ id: 'g', name: 'default', ...icon }], bookmarks: [],
+        };
+        list.merge(data, ignoresCase);
+        assert.deepStrictEqual(list.missingFolders.map(({ id }) => id), ['x']);
+    });
+
     test('moving the bookmarks of a missing folder', () => {
         let list = emptyList(outer, other);
         let [from, to] = [folderId(list, 'other'), folderId(list, 'outer')];
@@ -149,19 +198,19 @@ suite('folders', () => {
 
         let list = emptyList({ name: 'one', uri: 'file:///one' });
         let own = add(list, 1, { folder: folderId(list, 'one') });
-        assert.deepStrictEqual(list.merge(source.getData(), false), { added: 2, alreadyPresent: 1 });
+        assert.deepStrictEqual(list.merge(source.getData(), () => false), { added: 2, alreadyPresent: 1 });
         assert.strictEqual(places(list), 'one/src/a.ts one/src/a.ts');
         assert.ok(list.getBookmark(own.id) !== undefined);
         assert.deepStrictEqual(list.groups.map(({ name }) => name), ['default', 'other', 'third']);
         assert.deepStrictEqual(list.missingFolders.map(({ name }) => name), ['two']);
-        assert.deepStrictEqual(list.merge(source.getData(), false), { added: 0, alreadyPresent: 3 });
+        assert.deepStrictEqual(list.merge(source.getData(), () => false), { added: 0, alreadyPresent: 3 });
     });
 
     test('merging never replaces a bookmark with the same id', () => {
         let list = makeList();
         let bookmark = add(list, 1);
         let changed = { ...list.getData(), bookmarks: [{ ...bookmark, line: 7 }] };
-        assert.strictEqual(list.merge(changed, false).added, 1);
+        assert.strictEqual(list.merge(changed, () => false).added, 1);
         assert.deepStrictEqual(list.bookmarks.map(({ line }) => line), [1, 7]);
     });
 });

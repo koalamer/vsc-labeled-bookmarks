@@ -109,6 +109,15 @@ export function normalizeColor(color: string): string {
     return digits.substring(0, 8).toLowerCase().padEnd(8, 'f');
 }
 
+// For colors the user typed. Short ones such as "#f00" and "#f00a" are allowed, as in CSS.
+export function parseColor(text: string): string {
+    let digits = text.replace(/^#/, '');
+    if (digits.length === 3 || digits.length === 4) {
+        digits = [...digits].map(digit => digit + digit).join('');
+    }
+    return normalizeColor(digits.length === 6 || digits.length === 8 ? digits : '');
+}
+
 // Whether a path stays inside its folder and means the same on every system.
 export function isSafeRelativePath(path: string): boolean {
     return path.length > 0
@@ -120,12 +129,19 @@ export function isSafeRelativePath(path: string): boolean {
 
 // Moves a path along when a folder gets a new path. Both are relative, and empty for the top.
 // Undefined if the path is not inside the folder.
-export function rebasePath(path: string, from: string, to: string): string | undefined {
-    if (from !== '' && path !== from && !path.startsWith(from + '/')) {
+export function rebasePath(path: string, from: string, to: string, ignoreCase: boolean = false): string | undefined {
+    let start = from === '' ? [] : from.split('/');
+    let parts = path.split('/');
+    if (!start.every((part, i) => i < parts.length && isSameName(part, parts[i], ignoreCase))) {
         return undefined;
     }
-    let rest = from === '' ? path : path.substring(from.length + 1);
+    let rest = parts.slice(start.length).join('/');
     return to === '' || rest === '' ? to + rest : to + '/' + rest;
+}
+
+// For the names of files and folders.
+export function isSameName(a: string, b: string, ignoreCase: boolean): boolean {
+    return a === b || ignoreCase && a.toLowerCase() === b.toLowerCase();
 }
 
 export function isSameFile(a: FileRef, b: FileRef): boolean {

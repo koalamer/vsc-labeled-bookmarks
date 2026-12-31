@@ -292,7 +292,7 @@ suite('Git', function () {
 
         runImport(list, planImport(exported.data, {
             groups: new Set(['g']), mappings: new Map([['f', { from: '', to: { folder: 'f', path: '' } }]]), existingGroups: 'replace'
-        }, list), false);
+        }, list), () => false);
         let [{ id, line, lineText }] = list.bookmarks;
         assert.strictEqual(line, 3);
         let place = await (await repository.open())?.place(list.getTrackedFile(repository.tracked) ?? assert.fail(), id, lineText);

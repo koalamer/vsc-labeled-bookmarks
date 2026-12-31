@@ -10,7 +10,7 @@ import {
 } from '../core/import_export';
 import { fileKey, Folder, Group } from '../core/model';
 import { KeyValueStore } from '../storage/storage';
-import { ignoreCase, WorkspaceFolders } from '../workspace_folders';
+import { ignoresCase, WorkspaceFolders } from '../workspace_folders';
 import { confirm } from './dialogs';
 import { exportDirectory, jsonFilter } from './exporter';
 import { chooseSubfolder } from './folder_picker';
@@ -77,7 +77,7 @@ export class Importer {
             return;
         }
         this.flush();
-        let preview = previewImport(list, plan, ignoreCase);
+        let preview = previewImport(list, plan, ignoresCase);
         if (preview.added === 0 && preview.newGroups === 0 && plan.replacedGroups.length === 0) {
             void vscode.window.showInformationMessage(['There is nothing to import.', ...describe(preview)].join(' '));
             return;
@@ -91,7 +91,7 @@ export class Importer {
             return;
         }
         this.flush();
-        let { added } = runImport(list, plan, ignoreCase);
+        let { added } = runImport(list, plan, ignoresCase);
         void vscode.window.showInformationMessage(`Imported ${countText(added, 'bookmark')}.`);
     }
 

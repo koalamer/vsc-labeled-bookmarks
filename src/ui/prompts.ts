@@ -127,6 +127,13 @@ export class Prompts {
 
     private async askAboutMissingFolders() {
         let { list } = this.workspace;
+        // One that was opened again is asked about the next time it is removed, even if the earlier question is
+        // still open: VS Code hides it after a while.
+        for (let id of this.asked) {
+            if (!list.missingFolders.some(folder => folder.id === id)) {
+                this.asked.delete(id);
+            }
+        }
         for (let folder of list.missingFolders) {
             // without any folder there is nowhere to move them, and the window is probably about to change
             if (this.asked.has(folder.id) || list.folders.length === 0) {
@@ -156,12 +163,16 @@ export class Prompts {
         );
         if (answer === move) {
             let target = await this.pickTarget();
-            if (target !== undefined && isMissing()) {
-                let before = count();
-                let leftOut = await this.workspace.folders.moveMissingFolder(id, target);
-                void vscode.window.showInformationMessage(
-                    `Moved ${countText(before - leftOut, 'bookmark')}.` + (leftOut > 0 ? ` Already present: ${leftOut}.` : '')
-                );
+            if (target !== undefined) {
+                let result = await this.workspace.folders.moveMissingFolder(id, target);
+                if (result === undefined) {
+                    void vscode.window.showWarningMessage('A folder was opened or closed in the meantime. Nothing was moved.');
+                } else {
+                    let { moved, leftOut } = result;
+                    void vscode.window.showInformationMessage(
+                        `Moved ${countText(moved, 'bookmark')}.` + (leftOut > 0 ? ` Already present: ${leftOut}.` : '')
+                    );
+                }
             }
         } else if (answer === exportAndDelete && isMissing()) {
             if (await this.exporter.exportFolder(folder) && isMissing()) {

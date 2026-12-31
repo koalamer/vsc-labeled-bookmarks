@@ -71,7 +71,9 @@ All changes become [line edits](adr/0004-translate-every-change-into-line-edits.
 
 - A bookmark belongs to the [outermost open folder](adr/0009-outermost-folder-owns-the-bookmark.md). Folders are recognised by location, and have random ids.
 - Folder names are shown only if several are open, with the parent added if two are equal.
-- **Missing folder:** its bookmarks are kept out of sight until the user moves them to another folder, exports and deletes them, or deletes them. Closing the question asks again at the next start.
+- **Upper and lower case** in locations is ignored where the disk ignores it. That is found out once for each open local folder, by looking up something in it with the case of its name swapped. Nothing is written. If it can't be told within a second, for example because the folder is empty, Windows and macOS count as ignoring it, and Linux doesn't. Virtual folders always tell the case apart.
+- **Missing folder:** its bookmarks are kept out of sight until the user moves them to another folder, exports and deletes them, or deletes them. Closing the question asks again at the next start, or when the folder is removed again after it was back. If a folder is opened or closed while the target is chosen, nothing is moved, and a message says so.
+- **Folders that can't be reached,** such as a disk that isn't connected: their files don't count as missing, so their bookmarks stay placed, also at the migration from 1.x.
 - **Carry-over copy** ([ADR 0003](adr/0003-carry-over-copy-in-global-storage.md)): bookmarks can be added before the question is answered. They are saved normally, and the copy is merged into them.
 - **Folder deleted and created again,** for example by cloning it: VS Code gives it new, empty storage. If there are no bookmark files, but a carry-over copy of the same folder, the user is asked whether to restore it. Until the answer, also over restarts, the copy has another name, so that nothing saved meanwhile can overwrite it. Deleting it needs a confirmation. If the user deleted all bookmarks, there is a file without any, and nothing is asked.
 
@@ -120,6 +122,7 @@ Version 1 of the format, in the extension's private folder:
 - Files are written under a temporary name first. On Windows, renaming is tried again for up to a second, as other programs can block a file. Disks that don't support `fsync` are accepted.
 - The user is told that saving failed only if the bookmark or tracking file couldn't be written. Problems with copies are only logged.
 - Data of a newer version is never overwritten.
+- The file names of carry-over copies ignore the case of a folder on Windows and macOS, whatever its disk does. What is found out about a disk can change between two starts, and the copy wouldn't be found any more.
 - **Turning off `storeLineText`** may come from another window, from synchronised settings, or from a project's settings. So nothing is removed before the user has answered (owner). The question comes when the setting changes, and at each start if there is still saved text: in the bookmark file, its spare copy, damaged files, the window's own carry-over copies, or the copy for remote windows.
   - Until the answer, and after closing the question, text is saved as before. Otherwise, the next save would remove it. If there is none, nothing is asked, and none is saved.
   - Deleting keeps the bookmarks in unanswered carry-over copies. Damaged files are deleted as a whole, and the question says so.
@@ -170,7 +173,7 @@ An import can come from anyone, and saved data can be changed by any program of 
 - **Line text** may contain secrets, and is cut to 200 characters. After turning it off, the user is asked whether to delete [what was saved](#storage). It is still kept in memory, for cut and paste.
 - **Labels and hover texts** are plain text. In Markdown, an imported label could run commands or load pictures.
 - **Names in notifications:** VS Code turns `[text](command:…)` in them into a link that runs the command, so each name goes through `escapeLinks`. Modal dialogs show it as text.
-- **Colors and characters** are checked before they get into SVG.
+- **Colors and characters** are checked before they get into SVG. In the settings, colors can also be short, such as `#f00` or `#f00a`. Any other length becomes grey.
 
 ## Rejected
 
@@ -189,6 +192,7 @@ Entries marked "(owner)" were decided by the owner. Don't change them without as
 - Importing an export again after its bookmarks have moved adds them a second time, as only the same group, line and label count as already present.
 - A deleted bookmark can come back when an older copy of its line is pasted, as VS Code doesn't tell cutting from deleting.
 - After an outer folder was added, taking over the carry-over copy can add a bookmark a second time.
+- Two folders can be shown with the same name if one is virtual and the other local, and both have the same path.
 - The tree view can show old line numbers for files that are not open, until the next check. This follows from having no file watcher.
 
 **Could be improved**

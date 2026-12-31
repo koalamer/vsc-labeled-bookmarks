@@ -1,3 +1,5 @@
+import { isSameName } from './model';
+
 // Compares the locations of folders and files. All of them are given as text, in the form that
 // the toString() of a vscode.Uri returns: special characters are escaped, slashes are not.
 
@@ -6,8 +8,11 @@ export interface OpenFolder {
     readonly uri: string;
 }
 
+// Whether the disk of a folder doesn't tell upper and lower case apart.
+export type IgnoresCase = (folder: string) => boolean;
+
 // The path of a file or folder relative to a folder. Empty if they are the same, undefined if it is not inside.
-// ignoreCase is for the disks of Windows and macOS, and has no effect on other kinds of locations.
+// ignoreCase is for local disks, and has no effect on other kinds of locations.
 export function relativePath(folder: string, uri: string, ignoreCase: boolean): string | undefined {
     let [folderPath, folderRest] = splitUri(folder);
     let [path, rest] = splitUri(uri);
@@ -15,18 +20,15 @@ export function relativePath(folder: string, uri: string, ignoreCase: boolean): 
         return undefined;
     }
 
-    let start = folderPath.replace(/\/$/, '') + '/';
-    let isSame = ignoreCase && /^file:/i.test(folderPath)
-        ? (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-        : (a: string, b: string) => a === b;
-    if (isSame(path, start) || isSame(path + '/', start)) {
-        return '';
-    }
-    if (!isSame(path.substring(0, start.length), start)) {
+    // compared as names, as the letters outside ASCII are escaped
+    let start = folderPath.replace(/\/$/, '').split('/');
+    let parts = path.split('/');
+    let isLocal = /^file:/i.test(folderPath);
+    if (!start.every((part, i) => i < parts.length && isSameName(decode(part), decode(parts[i]), ignoreCase && isLocal))) {
         return undefined;
     }
     try {
-        return decodeURIComponent(path.substring(start.length)).replace(/\/$/, '');
+        return decodeURIComponent(parts.slice(start.length).join('/')).replace(/\/$/, '');
     } catch {
         return undefined;
     }
@@ -37,9 +39,9 @@ export function isSameLocation(a: string, b: string, ignoreCase: boolean): boole
 }
 
 // Leaves out folders that lie inside another one, and repeated ones.
-export function outermostFolders(folders: ReadonlyArray<OpenFolder>, ignoreCase: boolean): Array<OpenFolder> {
+export function outermostFolders(folders: ReadonlyArray<OpenFolder>, ignoresCase: IgnoresCase): Array<OpenFolder> {
     return folders.filter((folder, i) => !folders.some((other, j) => {
-        let path = relativePath(other.uri, folder.uri, ignoreCase);
+        let path = relativePath(other.uri, folder.uri, ignoresCase(other.uri));
         return path !== undefined && (path !== '' || j < i);
     }));
 }

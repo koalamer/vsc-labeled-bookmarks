@@ -221,7 +221,7 @@ suite('Export and import', function () {
 		let closed = 'A folder was closed in the meantime. Nothing was imported.';
 		let closing = (target: ReturnType<typeof open>, names: Array<string>, answer: (items: Array<any>) => unknown) =>
 			(items: Array<any>) => {
-				target.list.updateFolders(target.list.folders.filter(({ name }) => !names.includes(name)), false);
+				target.list.updateFolders(target.list.folders.filter(({ name }) => !names.includes(name)), () => false);
 				return answer(items);
 			};
 		let first = open();

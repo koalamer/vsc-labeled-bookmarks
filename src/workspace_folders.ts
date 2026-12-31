@@ -4,15 +4,40 @@ import * as vscode from 'vscode';
 import { BookmarkList } from './core/bookmark_list';
 import { OpenFolder, relativePath } from './core/locations';
 import { FileRef, fileKey, Folder, isSafeRelativePath } from './core/model';
+import { findIgnoresCase } from './storage/folder_case';
 
 // Disks on Windows and macOS usually don't tell upper and lower case apart. This is the system
 // the files are on, as the extension runs there in remote windows too.
-export const ignoreCase = process.platform === 'win32' || process.platform === 'darwin';
+export const systemIgnoresCase = process.platform === 'win32' || process.platform === 'darwin';
+
+const foundCases = new Map<string, boolean>(); // by location in lower case
+const caseKey = (folder: string) => folder.toLowerCase();
 
 const checksAtOnce = 16;
 
 export function getOpenFolders(): Array<OpenFolder> {
     return (vscode.workspace.workspaceFolders ?? []).map(({ name, uri }) => ({ name, uri: uri.toString() }));
+}
+
+// Of the disk that a folder is on. Goes by the system if that isn't known.
+export function ignoresCase(folder: string): boolean {
+    return foundCases.get(caseKey(folder)) ?? systemIgnoresCase;
+}
+
+// Finds out what ignoresCase tells about the open folders. To be called before they are compared with others.
+// Each folder is looked at once, so that the answer stays the same while the window is open.
+export async function learnCase() {
+    for (; ;) {
+        let folders = getOpenFolders()
+            .map(({ uri }) => uri)
+            .filter(uri => vscode.Uri.parse(uri).scheme === 'file' && !foundCases.has(caseKey(uri)));
+        if (folders.length === 0) {
+            return;
+        }
+        await Promise.all(folders.map(async uri => {
+            foundCases.set(caseKey(uri), await findIgnoresCase(vscode.Uri.parse(uri).fsPath) ?? systemIgnoresCase);
+        }));
+    }
 }
 
 // 'unknown' if it can't be checked now, for example because a disk or a remote folder can't be reached.
@@ -21,14 +46,21 @@ export type FileCheck = 'ok' | 'missing' | 'outside' | 'unknown';
 // Turns locations into a folder with a relative path and back. Everything that needs a location uses this.
 export class WorkspaceFolders {
     private subscription: vscode.Disposable;
+    private isDisposed = false;
 
     constructor(private readonly list: BookmarkList) {
-        let update = () => this.list.updateFolders(getOpenFolders(), ignoreCase);
-        this.subscription = vscode.workspace.onDidChangeWorkspaceFolders(update);
+        let update = () => this.list.updateFolders(getOpenFolders(), ignoresCase);
+        this.subscription = vscode.workspace.onDidChangeWorkspaceFolders(async () => {
+            await learnCase();
+            if (!this.isDisposed) {
+                update();
+            }
+        });
         update(); // they may have changed while the bookmarks were loaded
     }
 
     public dispose() {
+        this.isDisposed = true;
         this.subscription.dispose();
     }
 
@@ -45,7 +77,7 @@ export class WorkspaceFolders {
 
     // As locate, but the path is empty for an open folder itself.
     public locateFolder(uri: vscode.Uri): FileRef | undefined {
-        let folder = this.list.folders.find(folder => relativePath(folder.uri, uri.toString(), ignoreCase) === '');
+        let folder = this.list.folders.find(folder => relativePath(folder.uri, uri.toString(), ignoresCase(folder.uri)) === '');
         return folder === undefined ? this.locate(uri) : { folder: folder.id, path: '' };
     }
 
@@ -56,7 +88,8 @@ export class WorkspaceFolders {
             return 'outside';
         }
         if (uri.scheme !== 'file') {
-            return (await findMissingFiles([file], this.list.folders))(file) ? 'missing' : 'ok';
+            let folder = this.list.getFolder(file.folder) as Folder;
+            return findFile(uri, () => isFolderThere(folder));
         }
 
         let realPaths = new Map(await Promise.all(
@@ -90,32 +123,39 @@ export class WorkspaceFolders {
     }
 
     // As for bookmarks of a missing folder that was renamed or moved. Those whose file isn't there become dormant.
-    // Returns how many were left out, because the same bookmark was there already.
-    public async moveMissingFolder(id: string, to: FileRef): Promise<number> {
-        let moved = this.list.getData().bookmarks
-            .filter(bookmark => bookmark.folder === id && bookmark.state === 'placed')
+    // Bookmarks are left out if the same one was there already. Undefined if one of the folders was opened or closed
+    // in the meantime, so that nothing could be moved.
+    public async moveMissingFolder(id: string, to: FileRef): Promise<{ moved: number, leftOut: number } | undefined> {
+        let bookmarks = () => this.list.getData().bookmarks.filter(({ folder }) => folder === id);
+        let moved = bookmarks()
+            .filter(({ state }) => state === 'placed')
             .map(bookmark => ({
                 id: bookmark.id,
                 folder: to.folder,
                 path: to.path === '' ? bookmark.path : to.path + '/' + bookmark.path,
             }));
         let missing = await findMissingFiles(moved, this.list.folders);
+        let isIn = (folders: ReadonlyArray<Folder>, id: string) => folders.some(folder => folder.id === id);
+        if (!isIn(this.list.missingFolders, id) || !isIn(this.list.folders, to.folder)) {
+            return undefined;
+        }
 
         return this.list.change('import', () => {
+            let count = bookmarks().length;
             let leftOut = this.list.moveMissingFolder(id, to);
             for (let bookmark of moved) {
                 if (missing(bookmark) && this.list.getBookmark(bookmark.id) !== undefined) {
                     this.list.setPosition(bookmark.id, { state: 'dormant', uncertain: false });
                 }
             }
-            return leftOut;
+            return { moved: count - leftOut, leftOut };
         });
     }
 }
 
 export function locate(uri: vscode.Uri, folders: ReadonlyArray<Folder>): FileRef | undefined {
     for (let folder of folders) {
-        let path = relativePath(folder.uri, uri.toString(), ignoreCase);
+        let path = relativePath(folder.uri, uri.toString(), ignoresCase(folder.uri));
         if (path !== undefined && isSafeRelativePath(path)) {
             return { folder: folder.id, path };
         }
@@ -141,25 +181,48 @@ export function locatePath(fsPath: string, folders: ReadonlyArray<Folder>): File
 export async function findMissingFiles(
     files: ReadonlyArray<FileRef>, folders: ReadonlyArray<Folder>
 ): Promise<(file: FileRef) => boolean> {
-    let uris = new Map<string, vscode.Uri>();
+    let uris = new Map<string, { uri: vscode.Uri, folder: string }>();
     for (let file of files) {
         let uri = getUri(file, folders);
         if (uri !== undefined) {
-            uris.set(fileKey(file), uri);
+            uris.set(fileKey(file), { uri, folder: file.folder });
         }
     }
 
+    let checks = new Map<string, Promise<boolean>>(); // each folder only once
+    let isThere = (id: string) => {
+        let folder = folders.find(folder => folder.id === id) as Folder;
+        let check = checks.get(id) ?? isFolderThere(folder);
+        checks.set(id, check);
+        return check;
+    };
     let missing = new Set<string>();
-    await Promise.all([...uris].map(async ([key, uri]) => {
-        try {
-            await vscode.workspace.fs.stat(uri);
-        } catch (error) {
-            if (error instanceof vscode.FileSystemError && error.code === 'FileNotFound') {
-                missing.add(key);
-            }
+    await Promise.all([...uris].map(async ([key, { uri, folder }]) => {
+        if (await findFile(uri, () => isThere(folder)) === 'missing') {
+            missing.add(key);
         }
     }));
     return file => missing.has(fileKey(file));
+}
+
+// A file is only missing if its folder can be reached. If a disk isn't connected, nothing is found on it either.
+async function findFile(uri: vscode.Uri, isFolderThere: () => Promise<boolean>): Promise<'ok' | 'missing' | 'unknown'> {
+    try {
+        await vscode.workspace.fs.stat(uri);
+        return 'ok';
+    } catch (error) {
+        let isGone = error instanceof vscode.FileSystemError && error.code === 'FileNotFound';
+        return isGone && await isFolderThere() ? 'missing' : 'unknown';
+    }
+}
+
+async function isFolderThere({ uri }: Folder): Promise<boolean> {
+    try {
+        await vscode.workspace.fs.stat(vscode.Uri.parse(uri));
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 function isInside(target: string, folder: string): boolean {
@@ -173,5 +236,5 @@ function getUri(file: FileRef, folders: ReadonlyArray<Folder>): vscode.Uri | und
         return undefined;
     }
     let uri = vscode.Uri.joinPath(vscode.Uri.parse(folder.uri), file.path);
-    return relativePath(folder.uri, uri.toString(), ignoreCase) === file.path ? uri : undefined;
+    return relativePath(folder.uri, uri.toString(), ignoresCase(folder.uri)) === file.path ? uri : undefined;
 }

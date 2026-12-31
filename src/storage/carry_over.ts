@@ -13,7 +13,7 @@ export interface WindowInfo {
     readonly folders: ReadonlyArray<OpenFolder>; // all that are open now, in the order of the Explorer
     readonly workspaceFile: string | undefined; // the location, also given for untitled workspaces
     readonly isUntitled: boolean;
-    readonly ignoreCase: boolean;
+    readonly ignoreCase: boolean; // of the system, see comparable
 }
 
 export interface CarryOverOffer {
@@ -242,11 +242,23 @@ export class CarryOver {
     // Folders inside others have no bookmarks of their own, so opening one doesn't make a new copy necessary.
     private folderSet(): string {
         let { folders, ignoreCase } = this.window;
-        return hash(outermostFolders(folders, ignoreCase).map(folder => this.comparable(folder.uri)).sort().join('\n'));
+        return hash(outermostFolders(folders, () => ignoreCase).map(folder => this.comparable(folder.uri)).sort().join('\n'));
     }
 
+    // Goes by the system and not by the disk, as what is found out about a disk can differ from one start to the
+    // next. The names of the copies would change with it, and they wouldn't be found any more.
     private comparable(uri: string): string {
-        return this.window.ignoreCase && /^file:/i.test(uri) ? uri.toLowerCase() : uri;
+        if (!this.window.ignoreCase || !/^file:/i.test(uri)) {
+            return uri;
+        }
+        // letters outside ASCII are escaped, and everything else keeps the form it always had in these names
+        return uri.replace(/(?:%[89a-f][0-9a-f])+/gi, escaped => {
+            try {
+                return encodeURIComponent(decodeURIComponent(escaped).toLowerCase());
+            } catch {
+                return escaped;
+            }
+        }).toLowerCase();
     }
 }
 

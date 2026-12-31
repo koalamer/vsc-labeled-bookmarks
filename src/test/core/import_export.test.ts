@@ -35,9 +35,9 @@ function choices(exported: ListData, values: Partial<ImportChoices> = {}): Impor
 function run(list: BookmarkList, exported: ListData, values: Partial<ImportChoices> = {}) {
     let plan = planImport(exported, choices(exported, values), list);
     let before = JSON.stringify(list.getData());
-    let preview = previewImport(list, plan, false);
+    let preview = previewImport(list, plan, () => false);
     assert.strictEqual(JSON.stringify(list.getData()), before, 'the preview changes nothing');
-    let result = runImport(list, plan, false);
+    let result = runImport(list, plan, () => false);
     assert.deepStrictEqual(result, preview);
     return result;
 }
@@ -301,7 +301,7 @@ suite('import and export', () => {
             let list = makeList();
             let exported = exportOf(source());
             let plan = makeDormant(planImport(exported, choices(exported), list), ({ folder }) => folder === 'f1');
-            assert.deepStrictEqual(previewImport(list, plan, false), { ...nothing, added: 3, dormant: 2 });
+            assert.deepStrictEqual(previewImport(list, plan, () => false), { ...nothing, added: 3, dormant: 2 });
         });
     });
 

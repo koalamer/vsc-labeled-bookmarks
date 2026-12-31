@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { iconSvg, stackedIconSvg, svgToDataUri } from '../../core/icons';
-import { Shape } from '../../core/model';
+import { normalizeColor, parseColor, Shape } from '../../core/model';
 
 suite('icons', () => {
     test('nothing of a color or marker gets into the SVG unchecked', () => {
@@ -9,6 +9,14 @@ suite('icons', () => {
         assert.ok(svg.includes('&#60;&#98;&#62;&#38;&#34;&#128640;'));
         assert.ok(!svg.includes('script') && !svg.includes('<b>') && !svg.includes('\0'));
         assert.ok(iconSvg({ shape: '"/><x' as Shape, color: 'f00', unicodeMarker: '' }).includes('fill="#f00fffff"'));
+    });
+
+    test('colors in the settings', () => {
+        let colors = ['#f00', 'F00a', '#12AB34', '12ab34cd', '#1', '#12', '#12345', '#1234567', '#123456789', '#xyz', ''];
+        assert.deepStrictEqual(
+            colors.map(parseColor), ['ff0000ff', 'ff0000aa', '12ab34ff', '12ab34cd', ...Array(7).fill('888888ff')]
+        );
+        assert.strictEqual(normalizeColor('#f00'), 'f00fffff', 'saved colors stay as they are');
     });
 
     test('uncertain and faded icons differ from normal ones', () => {

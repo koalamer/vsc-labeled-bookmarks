@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { isSameLocation, OpenFolder, outermostFolders, relativePath } from './locations';
+import { IgnoresCase, isSameLocation, OpenFolder, outermostFolders, relativePath } from './locations';
 import {
     Bookmark, cleanText, FileRef, fileKey, FileVersion, Folder, Group, GroupIcon, isSafeRelativePath,
     isSameFile, maxGroupNameLength, maxLabelLength, maxUnicodeMarkerLength, normalizeColor, rebasePath, shorten,
@@ -383,22 +383,23 @@ export class BookmarkList {
     // Takes over the folders VS Code has open. Folders are recognised by their location. When an outer folder
     // was opened or closed, the bookmarks inside the inner one move to the folder that owns them now.
     // Missing folders without bookmarks are forgotten.
-    public updateFolders(open: ReadonlyArray<OpenFolder>, ignoreCase: boolean) {
+    public updateFolders(open: ReadonlyArray<OpenFolder>, ignoresCase: IgnoresCase) {
         this.change('tracking', () => {
             let known = [...this.folderMap.values()];
-            let folders = outermostFolders(open, ignoreCase).map(({ name, uri }) => ({
-                id: known.find(folder => isSameLocation(folder.uri, uri, ignoreCase))?.id ?? newId(), name, uri
+            let folders = outermostFolders(open, ignoresCase).map(({ name, uri }) => ({
+                id: known.find(folder => isSameLocation(folder.uri, uri, ignoresCase(uri)))?.id ?? newId(), name, uri
             }));
             this.setOpenFolders(folders);
 
             for (let missing of this.missingFolders) {
                 for (let folder of folders) {
+                    let ignoreCase = ignoresCase(folder.uri);
                     let pathInFolder = relativePath(folder.uri, missing.uri, ignoreCase);
                     let pathInMissing = relativePath(missing.uri, folder.uri, ignoreCase);
                     if (pathInFolder !== undefined) {
-                        this.movePath({ folder: missing.id, path: '' }, { folder: folder.id, path: pathInFolder });
+                        this.movePath({ folder: missing.id, path: '' }, { folder: folder.id, path: pathInFolder }, ignoreCase);
                     } else if (pathInMissing !== undefined) {
-                        this.movePath({ folder: missing.id, path: pathInMissing }, { folder: folder.id, path: '' });
+                        this.movePath({ folder: missing.id, path: pathInMissing }, { folder: folder.id, path: '' }, ignoreCase);
                     }
                 }
                 this.forgetEmptyFolder(missing.id);
@@ -432,7 +433,7 @@ export class BookmarkList {
 
     // Adds the contents of another list, which has to be checked already. Groups are matched by name and folders
     // by location. Folders that are not known yet count as missing until the next updateFolders.
-    public merge(data: ListData, ignoreCase: boolean): MergeResult {
+    public merge(data: ListData, ignoresCase: IgnoresCase): MergeResult {
         return this.change('user', () => {
             let folders = new Map<string, string>();
             let groups = new Map<string, string>();
@@ -441,7 +442,7 @@ export class BookmarkList {
             let alreadyPresent = 0;
 
             for (let folder of data.folders) {
-                let known = [...this.folderMap.values()].find(({ uri }) => isSameLocation(uri, folder.uri, ignoreCase));
+                let known = [...this.folderMap.values()].find(({ uri }) => isSameLocation(uri, folder.uri, ignoresCase(uri)));
                 let id = known?.id ?? freeId(folder.id, this.folderMap);
                 folders.set(folder.id, id);
                 if (known === undefined) {
@@ -583,9 +584,9 @@ export class BookmarkList {
     }
 
     // Bookmarks whose new path would not be a valid one stay where they are.
-    private movePath(from: FileRef, to: FileRef) {
+    private movePath(from: FileRef, to: FileRef, ignoreCase: boolean = false) {
         let newPath = (path: string): string | undefined => {
-            let result = rebasePath(path, from.path, to.path);
+            let result = rebasePath(path, from.path, to.path, ignoreCase);
             return result !== undefined && isSafeRelativePath(result) ? result : undefined;
         };
         for (let bookmark of [...this.bookmarkMap.values()]) {

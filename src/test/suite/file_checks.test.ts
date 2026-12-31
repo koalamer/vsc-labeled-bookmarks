@@ -235,6 +235,21 @@ suite('Files changed by other programs', function () {
 		assert.strictEqual(state(), 'L10:10 b.txt L25:25 b.txt');
 	});
 
+	// Only means something where the disk ignores the case, as on Windows and macOS.
+	test('a file name whose case is changed', async function () {
+		write(text(), 'readme.md');
+		if (!fs.existsSync(path.join(directory, 'README.MD'))) {
+			this.skip();
+		}
+		commit();
+		list.addBookmark({ ...ref('readme.md'), group: list.activeGroup.id, line: 10, column: 0, label: 'L10', lineText: 'L10' });
+		await checks.checkAll();
+		fs.renameSync(path.join(directory, 'readme.md'), path.join(directory, 'README.md'));
+		await checks.checkAll();
+		await until('L10:10 README.md');
+		assert.strictEqual(list.inFile(ref('README.md')).length, 1);
+	});
+
 	test('without git, by the line text', async () => {
 		close();
 		connect({ folders: [], groups: [], bookmarks: [] }, { getGit: async () => undefined });

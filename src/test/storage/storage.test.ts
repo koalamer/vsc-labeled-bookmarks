@@ -1,4 +1,5 @@
 import * as assert from 'assert';
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -475,6 +476,17 @@ suite('storage', () => {
             assert.strictEqual((await offers({ ...saved, folders: [...info.folders, inner] })).length, 1);
         });
 
+        test('folder names whose case the system ignores', async () => {
+            let hash = (text: string) => createHash('sha256').update(text).digest('hex').substring(0, 32);
+            let work = { name: 'Work É', uri: 'file:///c%3A/Work%20%C3%89' };
+            await save({ carryOver: carryOver({ folders: [work], ignoreCase: true }) });
+            // the escapes are in lower case, as in the names of earlier copies
+            assert.deepStrictEqual(copies(), [`folder-${hash('file:///c%3a/work%20%c3%a9')}.json`]);
+            let folders = [{ ...work, uri: 'file:///c%3A/wORK%20%C3%A9' }, two];
+            assert.deepStrictEqual(await offers({ ...untitled, folders, ignoreCase: true }), ['folder: Work É 2']);
+            assert.deepStrictEqual(await offers({ ...untitled, folders }), []);
+        });
+
         test('one that is gone doesn\'t hide the others', async () => {
             await save({ carryOver: carryOver({ ...untitled, folders: [one, two] }) });
             let { readdir } = fs.promises;
@@ -495,7 +507,7 @@ suite('storage', () => {
             let storage = open({ carryOver: carryOver({}), ...values });
             let loaded = await storage.load();
             let list = new BookmarkList(loaded.result === 'ok' ? loaded.data : { folders: [], groups: [], bookmarks: [] }, firstGroup);
-            list.updateFolders([one], false);
+            list.updateFolders([one], () => false);
             storage.attach(list);
             await storage.deleteOldCopies();
             return { storage, list, loaded };
@@ -555,7 +567,7 @@ suite('storage', () => {
 
             let fifth = await start();
             let found = await fifth.storage.findOwnCopies();
-            fifth.list.merge(found[0].data, false);
+            fifth.list.merge(found[0].data, () => false);
             await fifth.storage.ownCopiesAnswered(found);
             assert.strictEqual(copies().length, 1);
             let sixth = await start();
@@ -576,7 +588,7 @@ suite('storage', () => {
             let failing = open({ ...values, carryOver: carryOver({}) });
             failing.attach(list);
             let found = await failing.findOwnCopies();
-            list.merge(found[0].data, false);
+            list.merge(found[0].data, () => false);
             await failing.ownCopiesAnswered(found);
             assert.deepStrictEqual(await bookmarkCounts(open({ carryOver: carryOver({}) })), [1]);
         });

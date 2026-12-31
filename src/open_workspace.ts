@@ -4,7 +4,9 @@ import { GroupIcon } from './core/model';
 import { convertOldData } from './core/old_data';
 import { CarryOver, CarryOverOffer, OwnCopy } from './storage/carry_over';
 import { KeyValueStore, Storage } from './storage/storage';
-import { findMissingFiles, getOpenFolders, ignoreCase, locatePath, WorkspaceFolders } from './workspace_folders';
+import {
+    findMissingFiles, getOpenFolders, ignoresCase, learnCase, locatePath, systemIgnoresCase, WorkspaceFolders
+} from './workspace_folders';
 
 const oldKeys = {
     bookmarks: 'vscLabeledBookmarks.bookmarks',
@@ -49,6 +51,7 @@ type Context = Pick<vscode.ExtensionContext, 'storageUri' | 'globalStorageUri'> 
 
 // Loads everything first and creates the objects that depend on it afterwards.
 export async function openWorkspace(context: Context, options: OpenOptions): Promise<OpenResult> {
+    await learnCase();
     let open = getOpenFolders();
     let { workspaceFile } = vscode.workspace;
     let storage = new Storage({
@@ -58,7 +61,7 @@ export async function openWorkspace(context: Context, options: OpenOptions): Pro
             get folders() { return getOpenFolders(); },
             workspaceFile: workspaceFile?.toString(),
             isUntitled: workspaceFile?.scheme === 'untitled',
-            ignoreCase,
+            ignoreCase: systemIgnoresCase,
         }),
         isRemote: vscode.env.remoteName !== undefined,
         onError: options.onError,
@@ -83,7 +86,7 @@ export async function openWorkspace(context: Context, options: OpenOptions): Pro
 
         let isChanged = old !== undefined;
         let subscription = list.onDidChange(() => { isChanged = true; });
-        list.updateFolders(open, ignoreCase);
+        list.updateFolders(open, ignoresCase);
         subscription.dispose();
 
         if (old !== undefined) {
@@ -100,6 +103,7 @@ export async function openWorkspace(context: Context, options: OpenOptions): Pro
             await storage.saveAll();
         }
 
+        await learnCase(); // there can be other folders by now
         return {
             result: 'ok',
             list,
@@ -118,8 +122,8 @@ export async function openWorkspace(context: Context, options: OpenOptions): Pro
 // Adds the bookmarks of a carry-over copy to the ones made since.
 export function takeCarryOver({ list, storage }: OpenedWorkspace, offer: CarryOverOffer) {
     list.change('import', () => {
-        list.merge(offer.data, ignoreCase);
-        list.updateFolders(getOpenFolders(), ignoreCase);
+        list.merge(offer.data, ignoresCase);
+        list.updateFolders(getOpenFolders(), ignoresCase);
     });
     storage.carryOverAnswered();
 }
@@ -127,8 +131,8 @@ export function takeCarryOver({ list, storage }: OpenedWorkspace, offer: CarryOv
 // Brings back what this folder had before its storage was lost, next to the bookmarks made since.
 export function restoreOwnCopies({ list, storage, ownCopies }: OpenedWorkspace): Promise<void> {
     list.change('import', () => {
-        ownCopies.forEach(({ data }) => list.merge(data, ignoreCase));
-        list.updateFolders(getOpenFolders(), ignoreCase);
+        ownCopies.forEach(({ data }) => list.merge(data, ignoresCase));
+        list.updateFolders(getOpenFolders(), ignoresCase);
     });
     return storage.ownCopiesAnswered(ownCopies);
 }
@@ -149,7 +153,7 @@ export async function readOldData(
     }
 
     let empty = new BookmarkList({ folders: [], groups: [], bookmarks: [] }, defaultGroup);
-    empty.updateFolders(open, ignoreCase);
+    empty.updateFolders(open, ignoresCase);
     let { folders } = empty;
     let { data, activeGroup, leftOut } = convertOldData(
         old, folders, fsPath => locatePath(fsPath, folders), defaultGroup

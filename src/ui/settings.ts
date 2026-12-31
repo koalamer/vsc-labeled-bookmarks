@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { GroupIcon, normalizeColor, Shape, vectorShapes } from '../core/model';
+import { GroupIcon, parseColor, Shape, vectorShapes } from '../core/model';
 
 const section = 'labeledBookmarks';
 const defaultColor = '00ddddff';
@@ -82,7 +82,7 @@ export class Settings {
 
 function readSettings(): SettingValues {
     let configuration = vscode.workspace.getConfiguration(section);
-    let colors = readPairs(configuration.get('colors')).map(({ name, value }) => ({ name, value: normalizeColor(value) }));
+    let colors = readPairs(configuration.get('colors')).map(({ name, value }) => ({ name, value: parseColor(value) }));
     let lanes: { [name: string]: vscode.OverviewRulerLane | undefined } = {
         center: vscode.OverviewRulerLane.Center,
         full: vscode.OverviewRulerLane.Full,

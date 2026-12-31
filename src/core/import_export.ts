@@ -1,5 +1,6 @@
 import { bookmarkKey, BookmarkList, ListData } from './bookmark_list';
 import { FolderMapping, mapPath } from './folder_mapping';
+import { IgnoresCase } from './locations';
 import { Bookmark, fileKey, FileRef, Folder, freeGroupName, Group, shorten, TrackedFile } from './model';
 
 export type ExistingGroups = 'merge' | 'skip' | 'replace' | 'rename';
@@ -118,7 +119,7 @@ export function makeDormant(plan: ImportPlan, isMissing: (file: FileRef) => bool
     return { ...plan, data: { ...plan.data, bookmarks } };
 }
 
-export function runImport(list: BookmarkList, plan: ImportPlan, ignoreCase: boolean): ImportResult {
+export function runImport(list: BookmarkList, plan: ImportPlan, ignoresCase: IgnoresCase): ImportResult {
     return list.change('import', () => {
         let deleted = 0;
         for (let { name, shape, color, unicodeMarker } of plan.replacedGroups) {
@@ -134,7 +135,7 @@ export function runImport(list: BookmarkList, plan: ImportPlan, ignoreCase: bool
 
         let before = new Set(list.getData().bookmarks.map(({ id }) => id));
         let groupCount = list.groups.length;
-        let { added, alreadyPresent } = list.merge(plan.data, ignoreCase);
+        let { added, alreadyPresent } = list.merge(plan.data, ignoresCase);
         return {
             added,
             dormant: list.getData().bookmarks.filter(({ id, state }) => state === 'dormant' && !before.has(id)).length,
@@ -147,9 +148,9 @@ export function runImport(list: BookmarkList, plan: ImportPlan, ignoreCase: bool
 }
 
 // What would happen, found out with a copy of the list.
-export function previewImport(list: BookmarkList, plan: ImportPlan, ignoreCase: boolean): ImportResult {
+export function previewImport(list: BookmarkList, plan: ImportPlan, ignoresCase: IgnoresCase): ImportResult {
     let copy = new BookmarkList(list.getData(), { ...list.activeGroup });
-    return runImport(copy, plan, ignoreCase);
+    return runImport(copy, plan, ignoresCase);
 }
 
 // Dormant ones and those of missing folders included.
