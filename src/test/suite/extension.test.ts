@@ -59,6 +59,7 @@ suite('Extension Test Suite', function () {
 		return files.length === 0 ? { groups: [], bookmarks: [] } : JSON.parse(fs.readFileSync(files[0], 'utf8'));
 	}
 
+	// Commands don't wait until everything is saved, which can take a second on Windows if another program uses the file.
 	// Tracking is saved after a delay.
 	async function assertSaved(expected: Array<unknown>, describe: (bookmark: SavedBookmark) => unknown) {
 		let actual: Array<unknown> = [];
@@ -89,8 +90,14 @@ suite('Extension Test Suite', function () {
 
 	teardown(async () => {
 		// not by deleting the text, as reverting the file would bring them back
-		for (let { id } of readSaved().bookmarks) {
-			await run('deleteTreeItem', { kind: 'bookmark', bookmark: id });
+		// The last ones may not be saved yet, so this goes on until there are none for a while.
+		for (let i = 0, empty = 0; i < 50 && empty < 3; i++) {
+			let { bookmarks } = readSaved();
+			for (let { id } of bookmarks) {
+				await run('deleteTreeItem', { kind: 'bookmark', bookmark: id });
+			}
+			empty = bookmarks.length === 0 ? empty + 1 : 0;
+			await sleep(100);
 		}
 		await assertSaved([], ({ line }) => line);
 		await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
@@ -149,6 +156,7 @@ suite('Extension Test Suite', function () {
 	test('navigation scopes', async () => {
 		await goTo(10);
 		await run('toggleBookmark');
+		await assertSaved([10], ({ line }) => line);
 		let first = readSaved().groups[0].name;
 		await vscode.env.clipboard.writeText('second');
 		let adding = run('addGroup');
@@ -157,6 +165,7 @@ suite('Extension Test Suite', function () {
 		await acceptInput(adding);
 		await goTo(20);
 		await run('toggleBookmark');
+		await assertSaved([10, 20], ({ line }) => line);
 		let groups = readSaved().groups;
 		assert.deepStrictEqual(groups.map(({ name }) => name), [first, 'second']);
 
