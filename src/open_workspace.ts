@@ -61,7 +61,6 @@ export async function openWorkspace(context: Context, options: OpenOptions): Pro
             ignoreCase,
         }),
         isRemote: vscode.env.remoteName !== undefined,
-        storeLineText: options.storeLineText,
         onError: options.onError,
         onSaved: options.onSaved,
     });
@@ -70,6 +69,10 @@ export async function openWorkspace(context: Context, options: OpenOptions): Pro
         let loaded = await storage.load();
         if (loaded.result === 'newer') {
             return loaded;
+        }
+        // before anything is saved
+        if (!options.storeLineText) {
+            await storage.stopSavingLineText();
         }
 
         let old = loaded.result === 'missing'

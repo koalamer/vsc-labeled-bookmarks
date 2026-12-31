@@ -193,6 +193,20 @@ export function parseTracking(text: string): ParseResult<ReadonlyArray<TrackedFi
     );
 }
 
+// Whether saved bookmarks contain the text of a line. Also works for a damaged file, and is faster than parsing it.
+export function hasLineText(text: string): boolean {
+    return /"lineText"\s*:\s*"[^"]/.test(text);
+}
+
+// Saved bookmarks without their line texts, and otherwise unchanged. Undefined if they can't be read.
+export function removeLineText(text: string): string | undefined {
+    try {
+        return JSON.stringify(JSON.parse(text, (key, value) => key === 'lineText' ? undefined : value));
+    } catch {
+        return undefined;
+    }
+}
+
 export function isGitId(id: unknown): id is string {
     return typeof id === 'string' && /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(id);
 }

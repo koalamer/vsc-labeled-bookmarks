@@ -52,11 +52,31 @@ export class Settings {
         return { name: 'default', ...this.newGroupIcon([]) };
     }
 
-    // For when turning it off was cancelled.
-    public async turnOnLineText() {
+    // Which file has the settings of this workspace. Undefined if there is no workspace, or if it isn't trusted,
+    // as VS Code then ignores its value for storeLineText.
+    public get workspaceSettings(): 'project' | 'workspace file' | 'untitled' | undefined {
+        let { isTrusted, workspaceFile, workspaceFolders = [] } = vscode.workspace;
+        if (!isTrusted || workspaceFile === undefined && workspaceFolders.length === 0) {
+            return undefined;
+        }
+        if (workspaceFile === undefined) {
+            return 'project';
+        }
+        return workspaceFile.scheme === 'untitled' ? 'untitled' : 'workspace file';
+    }
+
+    // Fails if VS Code can't change the settings.
+    public async allowLineText(where: 'workspace' | 'everywhere') {
         let configuration = vscode.workspace.getConfiguration(section);
-        let isInWorkspace = configuration.inspect('storeLineText')?.workspaceValue !== undefined;
-        await configuration.update('storeLineText', true, !isInWorkspace);
+        if (where === 'workspace') {
+            await configuration.update('storeLineText', true, vscode.ConfigurationTarget.Workspace);
+            return;
+        }
+        await configuration.update('storeLineText', true, vscode.ConfigurationTarget.Global);
+        // it would win over the user's
+        if (configuration.inspect('storeLineText')?.workspaceValue !== undefined) {
+            await configuration.update('storeLineText', undefined, vscode.ConfigurationTarget.Workspace);
+        }
     }
 }
 

@@ -8,7 +8,7 @@ Bookmarks with optional labels, organized into groups with their own icons. They
 
 ## Privacy
 
-* **The text of bookmarked lines is saved to disk, unencrypted,** together with file names and labels. This is done in VS Code's storage for extensions, not in your project. If you bookmark lines with sensitive content, turn off `labeledBookmarks.storeLineText`. This also removes the text that was saved before.
+* **The text of bookmarked lines is saved to disk, unencrypted,** together with file names and labels. This is done in VS Code's storage for extensions, not in your project. If you bookmark lines with sensitive content, turn off `labeledBookmarks.storeLineText`. In each workspace that still has text from before, you are then asked whether to delete it. Until you answer, text is still saved there.
 * If a window has only a single folder, or a workspace that isn't saved to a file, a second copy is kept in the extension's global storage. It is needed when you add a folder or save the workspace, because VS Code then starts with empty storage, and when the saved bookmarks are damaged or gone. It is deleted when the folder or workspace hasn't been opened for 90 days.
 * Exports contain file names and labels, and also the text of the bookmarked lines unless you choose to leave it out.
 * Bookmarks saved by version 1.x are kept, so that you can go back to it. Remove them with the command "Bookmarks: delete the data of the old version (1.x)".
@@ -110,7 +110,7 @@ Bookmarks belong to the workspace, and groups can contain bookmarks from all of 
 * `labeledBookmarks.defaultShape`: the icon shape of new groups
 * `labeledBookmarks.overviewRulerLane`: where bookmarks are marked in the scrollbar
 * `labeledBookmarks.lineEndLabelType`: how labels are shown at the end of the line
-* `labeledBookmarks.storeLineText`: save the text of bookmarked lines
+* `labeledBookmarks.storeLineText`: save the text of bookmarked lines, see [Privacy](#privacy)
 * `labeledBookmarks.useGit`: use git to keep bookmarks on their lines
 
 ## Known Issues

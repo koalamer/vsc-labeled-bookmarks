@@ -5,6 +5,9 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { OpenedWorkspace, openWorkspace, restoreOwnCopies, takeCarryOver } from '../../open_workspace';
 import { CarryOver } from '../../storage/carry_over';
+import { Exporter } from '../../ui/exporter';
+import { Prompts } from '../../ui/prompts';
+import { Settings } from '../../ui/settings';
 import { ignoreCase } from '../../workspace_folders';
 import { removeFolder } from './remove';
 
@@ -38,7 +41,7 @@ suite('Opening a workspace', function () {
 		await removeFolder(directory);
 	});
 
-	async function open(): Promise<OpenedWorkspace> {
+	async function open(storeLineText = true): Promise<OpenedWorkspace> {
 		let result = await openWorkspace({
 			storageUri: vscode.Uri.file(path.join(directory, 'own')),
 			globalStorageUri: vscode.Uri.file(path.join(directory, 'global')),
@@ -47,7 +50,7 @@ suite('Opening a workspace', function () {
 				update: async (key, value) => { values.set(key, value); },
 			},
 		}, {
-			defaultGroup: { name: 'default', ...icon }, storeLineText: true,
+			defaultGroup: { name: 'default', ...icon }, storeLineText,
 			onError: error => { throw error; }, onSaved: isSaved => { saved.push(isSaved); }
 		});
 		if (result.result !== 'ok') {
@@ -167,5 +170,233 @@ suite('Opening a workspace', function () {
 		let second = await open();
 		assert.strictEqual(second.carryOver.length, 0);
 		assert.strictEqual(second.list.bookmarks.length, 1);
+	});
+
+	suite('line text setting', () => {
+		const remove = 'Delete Saved Text';
+		const allowHere = 'Allow in This Workspace';
+		const allowEverywhere = 'Allow Everywhere';
+
+		let window = vscode.window as unknown as { [name: string]: (...args: Array<any>) => Promise<unknown> };
+		let originals: { [name: string]: (...args: Array<any>) => Promise<unknown> };
+		let questions: Array<{ detail: string, buttons: Array<string>, answer: (button?: string) => void }>;
+		let messages: Array<string>;
+		let parts: Array<{ dispose: () => void }>;
+
+		setup(() => {
+			questions = [];
+			messages = [];
+			parts = [];
+			originals = {};
+			for (let name of ['showInformationMessage', 'showWarningMessage', 'showErrorMessage']) {
+				originals[name] = window[name];
+				window[name] = (text, options, ...buttons) => {
+					if (options?.modal) {
+						return new Promise(answer => { questions.push({ detail: options.detail, buttons, answer }); });
+					}
+					messages.push(text);
+					return Promise.resolve(undefined);
+				};
+			}
+		});
+
+		teardown(() => {
+			Object.assign(window, originals);
+			parts.forEach(part => part.dispose());
+		});
+
+		// Without changing the real settings.
+		function start(workspace: OpenedWorkspace, storeLineText: boolean, workspaceSettings?: Settings['workspaceSettings']) {
+			let emitter = new vscode.EventEmitter<{ storeLineText: boolean }>();
+			let allowed: Array<string> = [];
+			let settings = {
+				values: { storeLineText },
+				onDidChange: emitter.event,
+				workspaceSettings,
+				allowLineText: async (where: string) => { allowed.push(where); set(true); },
+			};
+			let set = (storeLineText: boolean) => {
+				let before = settings.values;
+				settings.values = { storeLineText };
+				emitter.fire(before);
+			};
+			let prompts = new Prompts(workspace, settings as unknown as Settings, undefined as unknown as Exporter);
+			parts.push(prompts, emitter);
+			prompts.start();
+			return { set, allowed, settings };
+		}
+
+		function add({ list, folders }: OpenedWorkspace, line = 0) {
+			let ref = folders.locate(file) ?? assert.fail();
+			list.addBookmark({ ...ref, group: list.activeGroup.id, line, column: 0, label: undefined, lineText: 'secret' });
+		}
+
+		// What the storage does comes one after the other, so afterwards everything is done that was started.
+		async function settle(workspace: OpenedWorkspace) {
+			for (let i = 0; i < 10; i++) {
+				await workspace.storage.flush();
+				await new Promise(resolve => setTimeout(resolve, 5));
+			}
+		}
+
+		let countSaved = () => {
+			let text = fs.readFileSync(path.join(directory, 'own', 'bookmarks.json'), 'utf8');
+			return [text.split('"path"').length - 1, text.split('secret').length - 1];
+		};
+
+		test('nothing is asked if no text is saved', async () => {
+			let first = await open(false);
+			let { set } = start(first, false);
+			await settle(first);
+			add(first);
+			set(true);
+			set(false);
+			await settle(first);
+			assert.strictEqual(questions.length, 1, 'only once there is some');
+			questions[0].answer(remove);
+			await settle(first);
+			assert.deepStrictEqual(countSaved(), [1, 0]);
+			set(true);
+			await settle(first);
+			assert.deepStrictEqual([countSaved(), questions.length, messages], [[1, 1], 1, []]);
+		});
+
+		test('nothing is deleted before the answer, and it is asked again at the next start', async () => {
+			let first = await open();
+			add(first);
+			await first.storage.close();
+
+			for (let count of [2, 3]) {
+				let next = await open(false);
+				start(next, false);
+				add(next, count);
+				await settle(next);
+				assert.strictEqual(questions.length, 1);
+				assert.deepStrictEqual(countSaved(), [count, count]);
+				questions.pop()?.answer(undefined);
+				await settle(next);
+				assert.strictEqual(questions.length, 0);
+				await next.storage.close();
+				assert.deepStrictEqual(countSaved(), [count, count]);
+			}
+
+			let last = await open(false);
+			start(last, false);
+			await settle(last);
+			questions.pop()?.answer(remove);
+			await settle(last);
+			assert.deepStrictEqual(countSaved(), [3, 0]);
+			await last.storage.close();
+			let after = await open(false);
+			start(after, false);
+			await settle(after);
+			assert.strictEqual(questions.length, 0);
+		});
+
+		test('a change while the bookmarks were loading counts', async () => {
+			let first = await open(false);
+			start(first, true);
+			add(first);
+			await settle(first);
+			assert.deepStrictEqual(countSaved(), [1, 1]);
+			await first.storage.close();
+
+			let second = await open(true);
+			start(second, false);
+			await settle(second);
+			assert.strictEqual(questions.length, 1);
+		});
+
+		test('allowing it keeps the text', async () => {
+			let first = await open();
+			add(first);
+			let { set, allowed } = start(first, true, 'project');
+			for (let [button, where] of [[allowHere, 'workspace'], [allowEverywhere, 'everywhere']]) {
+				set(false);
+				await settle(first);
+				questions.pop()?.answer(button);
+				await settle(first);
+				assert.strictEqual(allowed.pop(), where);
+				assert.deepStrictEqual([countSaved(), questions.length], [[1, 1], 0]);
+			}
+		});
+
+		test('an open question is harmless once the setting was turned on in another window', async () => {
+			let first = await open();
+			add(first);
+			let { set, allowed } = start(first, true, 'project');
+			set(false);
+			await settle(first);
+			set(true);
+			questions.pop()?.answer(remove);
+			await settle(first);
+			assert.deepStrictEqual([countSaved(), questions.length, allowed, messages.length], [[1, 1], 0, [], 1]);
+		});
+
+		test('the dialog says what will be changed', async () => {
+			let first = await open();
+			add(first);
+			let { set, settings } = start(first, true);
+			let ask = async (workspaceSettings: Settings['workspaceSettings']) => {
+				settings.workspaceSettings = workspaceSettings;
+				set(false);
+				await settle(first);
+				let { detail, buttons, answer } = questions.pop() ?? assert.fail();
+				answer(undefined);
+				set(true);
+				await settle(first);
+				return { detail, buttons };
+			};
+			let project = await ask('project');
+			assert.deepStrictEqual(project.buttons, [remove, allowHere, allowEverywhere]);
+			assert.ok(project.detail.includes('.vscode/settings.json') && !project.detail.includes('amaged'));
+			assert.ok((await ask('workspace file')).detail.includes('workspace file'));
+			assert.ok(!(await ask('untitled')).detail.includes('Allowing'));
+			let none = await ask(undefined);
+			assert.deepStrictEqual(none.buttons, [remove, allowEverywhere]);
+			assert.ok(!none.detail.includes('settings.json'));
+
+			fs.writeFileSync(path.join(directory, 'own', 'bookmarks.damaged.2026-12-31T10-00-00-000Z.json'), 'x');
+			assert.ok((await ask('project')).detail.includes('damaged file'));
+		});
+
+		test('a setting that cannot be changed is reported', async () => {
+			let first = await open();
+			add(first);
+			let { set, settings } = start(first, true, 'project');
+			settings.allowLineText = async () => { throw new Error(); };
+			set(false);
+			await settle(first);
+			questions.pop()?.answer(allowHere);
+			await settle(first);
+			assert.deepStrictEqual([messages.length, countSaved()], [1, [1, 1]]);
+		});
+
+		// The extension itself is running too, but has no bookmarks here or gets no answer.
+		test('the settings that are changed', async () => {
+			let settings = new Settings();
+			parts.push(settings);
+			let key = 'labeledBookmarks.storeLineText';
+			let { Global: user, Workspace: workspace } = vscode.ConfigurationTarget;
+			let update = (value: boolean | undefined, target: vscode.ConfigurationTarget) =>
+				vscode.workspace.getConfiguration().update(key, value, target);
+			let values = () => {
+				let { globalValue, workspaceValue } = vscode.workspace.getConfiguration().inspect(key) ?? {};
+				return [globalValue, workspaceValue, settings.values.storeLineText];
+			};
+			try {
+				assert.strictEqual(settings.workspaceSettings, 'workspace file');
+				await update(false, user);
+				await settings.allowLineText('workspace');
+				assert.deepStrictEqual(values(), [false, true, true]);
+				await update(false, workspace);
+				assert.deepStrictEqual(values(), [false, false, false]);
+				await settings.allowLineText('everywhere');
+				assert.deepStrictEqual(values(), [true, undefined, true]);
+			} finally {
+				await update(undefined, workspace);
+				await update(undefined, user);
+			}
+		});
 	});
 });

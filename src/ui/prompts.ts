@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { Folder, FileRef } from '../core/model';
 import { OpenedWorkspace, restoreOwnCopies, takeCarryOver } from '../open_workspace';
 import { CarryOverOffer } from '../storage/carry_over';
+import { SavedText } from '../storage/storage';
 import { confirm } from './dialogs';
 import { Exporter } from './exporter';
 import { chooseSubfolder } from './folder_picker';
@@ -12,6 +13,8 @@ import { Settings } from './settings';
 // changes nothing, and it is asked again at the next start.
 export class Prompts {
     private readonly asked = new Set<string>(); // ids of missing folders
+    // whether the line text setting has to be looked at (again), and whether that is being done
+    private lineText = { isChanged: false, isBusy: false };
     private readonly subscriptions: Array<{ dispose: () => void }>;
 
     constructor(
@@ -39,6 +42,8 @@ export class Prompts {
 
     public start() {
         this.reportOpening();
+        // it can also have changed while the bookmarks were loading
+        void this.lineTextSettingChanged();
         void this.offerOwnCopies();
         void this.offerCarryOver();
         void this.askAboutMissingFolders();
@@ -193,23 +198,86 @@ export class Prompts {
 
     // -- line text --
 
+    // One after the other, so that there is only one question at a time.
     private async lineTextSettingChanged() {
-        let { list, storage } = this.workspace;
-        if (this.settings.values.storeLineText) {
-            await storage.setStoreLineText(true);
+        this.lineText.isChanged = true;
+        if (this.lineText.isBusy) {
             return;
         }
-        let hasText = list.getData().bookmarks.some(({ lineText }) => lineText);
-        if (!hasText || await confirm(
-            'Delete the saved text of bookmarked lines in this workspace?', 'Delete',
-            'The bookmarks are kept. Other workspaces lose their saved text when their bookmarks are saved the next time.'
-            + ' Cancel turns the setting on again.'
-        )) {
-            await storage.setStoreLineText(this.settings.values.storeLineText);
-        } else {
-            await this.settings.turnOnLineText();
+        this.lineText.isBusy = true;
+        try {
+            while (this.lineText.isChanged) {
+                this.lineText.isChanged = false;
+                await this.applyLineTextSetting();
+            }
+        } finally {
+            this.lineText.isBusy = false;
         }
     }
+
+    private async applyLineTextSetting() {
+        let { storage } = this.workspace;
+        if (this.settings.values.storeLineText) {
+            await storage.startSavingLineText();
+            return;
+        }
+        let saved = await storage.stopSavingLineText();
+        if (saved === undefined || this.settings.values.storeLineText) {
+            return;
+        }
+
+        let remove = 'Delete Saved Text';
+        let allowHere = 'Allow in This Workspace';
+        let allowEverywhere = 'Allow Everywhere';
+        let { workspaceSettings } = this.settings;
+        let answer = await vscode.window.showWarningMessage(
+            'Delete the saved text of bookmarked lines in this workspace?',
+            { modal: true, detail: describeLineTextQuestion(saved, workspaceSettings) },
+            remove, ...workspaceSettings === undefined ? [] : [allowHere], allowEverywhere
+        );
+        if (answer === undefined) {
+            return;
+        }
+        // the question can be open in several windows
+        if (this.settings.values.storeLineText) {
+            if (answer === remove) {
+                void vscode.window.showInformationMessage(
+                    'Saving the text of bookmarked lines was turned on in the meantime, so nothing was deleted.'
+                );
+            }
+        } else if (answer === remove) {
+            if (!await storage.deleteSavedText()) {
+                void vscode.window.showErrorMessage(
+                    'Not all saved text of bookmarked lines could be deleted. You are asked again at the next start.'
+                );
+            }
+        } else {
+            try {
+                await this.settings.allowLineText(answer === allowHere ? 'workspace' : 'everywhere');
+            } catch {
+                void vscode.window.showErrorMessage(
+                    'The settings could not be changed. No text was deleted, and you are asked again at the next start.'
+                );
+            }
+        }
+    }
+}
+
+function describeLineTextQuestion(saved: SavedText, workspaceSettings: Settings['workspaceSettings']): string {
+    let parts = [
+        'Saving it is turned off in the settings, but there is still text from before. The bookmarks are kept,'
+        + ' but without the text, their lines are harder to find again when files change outside the editor.',
+    ];
+    if (saved.damaged > 0) {
+        parts.push(`This also deletes ${countText(saved.damaged, 'damaged file')} with bookmarks that could not be read completely.`);
+    }
+    if (workspaceSettings === 'project') {
+        parts.push('Allowing it may change .vscode/settings.json in the project.');
+    } else if (workspaceSettings === 'workspace file') {
+        parts.push('Allowing it may change the settings in the workspace file.');
+    }
+    parts.push('If you cancel, nothing is deleted, text is still saved for now, and you are asked again at the next start.');
+    return parts.join('\n\n');
 }
 
 function carryOverQuestion(offers: ReadonlyArray<CarryOverOffer>): string {

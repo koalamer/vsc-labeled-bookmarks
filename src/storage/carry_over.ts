@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import { ListData } from '../core/bookmark_list';
-import { parseCombined, ParseResult } from '../core/data_format';
+import { hasLineText, parseCombined, ParseResult, removeLineText } from '../core/data_format';
 import { OpenFolder, outermostFolders } from '../core/locations';
 import { deleteFile, ignoreMissing, isNotFound, renameFile, writeWhole } from './safe_file';
 
@@ -112,6 +112,36 @@ export class CarryOver {
     public async deleteOwn(copies: ReadonlyArray<OwnCopy>) {
         for (let { fileName } of copies) {
             await deleteFile(path.join(this.directory, fileName));
+        }
+    }
+
+    // All that belong to this window, answered or not. Damaged ones can't be restored.
+    public async readAll(): Promise<Array<{ name: string, isDamaged: boolean, text: string }>> {
+        let { ownId } = this;
+        if (ownId === undefined) {
+            return [];
+        }
+        let copies = new Array<{ name: string, isDamaged: boolean, text: string }>();
+        for (let { name } of [...await this.list(), ...await this.list('.tmp')]) {
+            if (name.startsWith(ownId) || name.startsWith('unanswered-') && name.includes(`-${ownId}.json`)) {
+                let text = await fs.readFile(path.join(this.directory, name), 'utf8').catch(ignoreMissing);
+                if (text !== undefined) {
+                    copies.push({ name, isDamaged: !name.endsWith('.tmp') && removeLineText(text) === undefined, text });
+                }
+            }
+        }
+        return copies;
+    }
+
+    // The bookmarks in the copies are kept, except in damaged ones.
+    public async deleteLineText() {
+        for (let { name, text } of await this.readAll()) {
+            let rest = name.endsWith('.tmp') ? undefined : removeLineText(text);
+            if (rest === undefined) {
+                await deleteFile(path.join(this.directory, name));
+            } else if (hasLineText(text)) {
+                await writeWhole(path.join(this.directory, name), rest);
+            }
         }
     }
 

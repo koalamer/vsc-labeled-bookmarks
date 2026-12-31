@@ -63,6 +63,20 @@ export class SafeFile {
         await writeWhole(this.sparePath, text);
     }
 
+    // Everything that is on the disk: the file, its spare copy, damaged ones, and what is left if saving was interrupted.
+    public async readAll(): Promise<Array<{ isDamaged: boolean, text: string }>> {
+        let directory = path.dirname(this.filePath);
+        let start = path.basename(this.filePath).replace(/json$/, '');
+        let files = new Array<{ isDamaged: boolean, text: string }>();
+        for (let name of await fs.readdir(directory).catch(ignoreMissing) ?? []) {
+            if (name.startsWith(start)) {
+                let text = await fs.readFile(path.join(directory, name), 'utf8');
+                files.push({ isDamaged: name.includes('.damaged.'), text });
+            }
+        }
+        return files;
+    }
+
     // They contain line text, so they have to go when that is no longer wanted.
     public async deleteDamaged(keep = 0) {
         let directory = path.dirname(this.filePath);

@@ -377,7 +377,7 @@
         "labeledBookmarks.storeLineText": {
           "type": "boolean",
           "default": true,
-          "description": "Save the text of bookmarked lines with the bookmarks. It is shown in lists and helps to find a line again after a file was changed by another program. The text is saved to disk unencrypted. Turning this off also removes the text saved before."
+          "description": "Save the text of bookmarked lines with the bookmarks. It is shown in lists and helps to find a line again after a file was changed by another program. The text is saved to disk unencrypted. After turning this off, you are asked in each workspace whether to delete the text saved before. Until you answer, text is still saved there."
         },
         "labeledBookmarks.useGit": {
           "type": "boolean",

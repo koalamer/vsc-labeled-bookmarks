@@ -118,6 +118,11 @@ Version 1 of the format, in the extension's private folder:
 - Files are written under a temporary name first. On Windows, renaming is tried again for up to a second, as other programs can block a file. Disks that don't support `fsync` are accepted.
 - The user is told that saving failed only if the bookmark or tracking file couldn't be written. Problems with copies are only logged.
 - Data of a newer version is never overwritten.
+- **Turning off `storeLineText`** may come from another window, from synchronised settings, or from a project's settings. So nothing is removed before the user has answered (owner). The question comes when the setting changes, and at each start if there is still saved text: in the bookmark file, its spare copy, damaged files, the window's own carry-over copies, or the copy for remote windows.
+  - Until the answer, and after closing the question, text is saved as before. Otherwise, the next save would remove it. If there is none, nothing is asked, and none is saved.
+  - Deleting keeps the bookmarks in unanswered carry-over copies. Damaged files are deleted as a whole, and the question says so.
+  - The setting can be turned on again for the workspace, or for the user. The latter removes the workspace's own value, as it would win. Without a trusted workspace, only the user's setting is offered, as VS Code ignores the other one.
+  - VS Code can't close a dialog, so if the setting was turned on elsewhere in the meantime, "Delete" does nothing but say so.
 - The view settings (active group, the hide switches) are in `workspaceState`.
 - **Changing the format:** raise the version, and go on reading the old one. Exports of any age may turn up.
 
@@ -160,7 +165,7 @@ An import can come from anyone, and saved data can be changed by any program of 
 - **Git ids** are checked before use, as `--output=<file>` in their place makes `git diff` write to any file. A blob id can also name deleted secrets, so text from git is only compared, and never shown or saved.
 - **Git** can run other programs because of a repository's own settings, so it is used only in trusted workspaces, without external diff tools. It is found through the git extension only, as a search could find a `git.exe` in the project.
 - **Untrusted workspaces** can't change the settings `storeLineText` and `useGit`.
-- **Line text** may contain secrets, and is cut to 200 characters. Turning it off removes what was saved. It is still kept in memory, for cut and paste.
+- **Line text** may contain secrets, and is cut to 200 characters. After turning it off, the user is asked whether to delete [what was saved](#storage). It is still kept in memory, for cut and paste.
 - **Labels and hover texts** are plain text. In Markdown, an imported label could run commands or load pictures.
 - **Colors and characters** are checked before they get into SVG.
 

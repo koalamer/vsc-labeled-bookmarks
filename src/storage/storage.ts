@@ -1,7 +1,8 @@
 import * as path from 'path';
 import { BookmarkList, ListChange, ListData } from '../core/bookmark_list';
 import {
-    parseBookmarks, parseTracking, serializeBookmarks, serializeCombined, SerializeOptions, serializeTracking
+    hasLineText, parseBookmarks, parseTracking, removeLineText, serializeBookmarks, serializeCombined,
+    SerializeOptions, serializeTracking
 } from '../core/data_format';
 import { CarryOver, CarryOverOffer, OwnCopy } from './carry_over';
 import { ReadResult, SafeFile } from './safe_file';
@@ -29,9 +30,13 @@ export interface StorageOptions {
     readonly state: KeyValueStore;
     readonly carryOver: CarryOver | undefined;
     readonly isRemote: boolean;
-    readonly storeLineText: boolean;
     readonly onError: (error: unknown) => void; // everything that failed, for the log
     readonly onSaved: (isSaved: boolean) => void; // after each try to save bookmarks or tracking data
+}
+
+// Text of bookmarked lines that is still on the disk.
+export interface SavedText {
+    readonly damaged: number; // files that can only be deleted as a whole
 }
 
 export type LoadResult =
@@ -50,7 +55,8 @@ export type LoadResult =
 export class Storage {
     private readonly bookmarkFile: SafeFile | undefined;
     private readonly trackingFile: SafeFile | undefined;
-    private storeLineText: boolean;
+    // Stays on until it is certain that no saved text gets lost by turning it off.
+    private storeLineText = true;
 
     private list: BookmarkList | undefined;
     private subscription: { dispose: () => void } | undefined;
@@ -59,7 +65,6 @@ export class Storage {
     private queue: Promise<void> = Promise.resolve();
 
     constructor(private readonly options: StorageOptions) {
-        this.storeLineText = options.storeLineText;
         if (options.directory !== undefined) {
             this.bookmarkFile = new SafeFile(path.join(options.directory, 'bookmarks.json'));
             this.trackingFile = new SafeFile(path.join(options.directory, 'tracking.json'));
@@ -120,17 +125,54 @@ export class Storage {
         return this.flush();
     }
 
-    // Turning it off removes the text that was saved before.
-    public async setStoreLineText(storeLineText: boolean) {
-        if (storeLineText === this.storeLineText) {
-            return;
+    public async startSavingLineText() {
+        if (!this.storeLineText) {
+            this.storeLineText = true;
+            this.unsaved.bookmarks ||= (this.list?.getData().bookmarks.length ?? 0) > 0;
+            await this.flush();
         }
-        this.storeLineText = storeLineText;
-        this.unsaved.bookmarks = true;
-        await this.flush();
-        if (!storeLineText) {
-            await this.enqueue(async () => { await this.bookmarkFile?.deleteDamaged(); });
-        }
+    }
+
+    // Only if none is saved. Otherwise returns what there is, and goes on saving it, as the next save would remove it
+    // before the user has decided.
+    public async stopSavingLineText(): Promise<SavedText | undefined> {
+        let saved: SavedText | undefined = { damaged: 0 }; // if looking for it fails
+        await this.enqueue(async () => {
+            saved = await this.findSavedText();
+            if (saved === undefined) {
+                this.storeLineText = false;
+            }
+        });
+        return saved;
+    }
+
+    // Deletes it everywhere and doesn't save it any more. The bookmarks are kept, except in damaged files.
+    // Returns whether that worked.
+    public async deleteSavedText(): Promise<boolean> {
+        let isDeleted = false;
+        await this.enqueue(async () => {
+            this.storeLineText = false;
+            // a workspace without bookmarks needs no file
+            if ((await this.bookmarkFile?.readAll() ?? []).some(({ isDamaged }) => !isDamaged)) {
+                this.unsaved.bookmarks = true;
+            }
+            await this.saveChanges();
+            let copy = this.options.state.get(copyKey);
+            if (typeof copy === 'string') {
+                this.updateState(copyKey, removeLineText(copy));
+            }
+            await this.bookmarkFile?.deleteDamaged();
+            await this.options.carryOver?.deleteLineText();
+            isDeleted = await this.findSavedText() === undefined;
+        });
+        return isDeleted;
+    }
+
+    private async findSavedText(): Promise<SavedText | undefined> {
+        let files = [...await this.bookmarkFile?.readAll() ?? [], ...await this.options.carryOver?.readAll() ?? []];
+        let copy = this.options.state.get(copyKey);
+        return files.some(({ text }) => hasLineText(text)) || typeof copy === 'string' && hasLineText(copy)
+            ? { damaged: files.filter(({ isDamaged }) => isDamaged).length } : undefined;
     }
 
     public loadView(): ViewSettings {
