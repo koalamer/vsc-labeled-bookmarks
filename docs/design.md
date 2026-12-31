@@ -71,6 +71,7 @@ All changes become [line edits](adr/0004-translate-every-change-into-line-edits.
 - Folder names are shown only if several are open, with the parent added if two are equal.
 - **Missing folder:** its bookmarks are kept out of sight until the user moves them to another folder, exports and deletes them, or deletes them. Closing the question asks again at the next start.
 - **Carry-over copy** ([ADR 0003](adr/0003-carry-over-copy-in-global-storage.md)): bookmarks can be added before the question is answered. They are saved normally, and the copy is merged into them.
+- **Folder deleted and created again,** for example by cloning it: VS Code gives it new, empty storage. If there are no bookmark files, but a carry-over copy of the same folder, the user is asked whether to restore it. Until the answer, also over restarts, the copy has another name, so that nothing saved meanwhile can overwrite it. Deleting it needs a confirmation. If the user deleted all bookmarks, there is a file without any, and nothing is asked.
 
 ## Storage
 
@@ -112,7 +113,10 @@ Version 1 of the format, in the extension's private folder:
 
 **Rules**
 - The user's own actions are saved at once, tracking within a second. The last save in `deactivate()` has to write a file directly, see [vscode-behavior.md](vscode-behavior.md#saving-at-shutdown).
-- A spare copy is written right after each file, so it never has text of deleted bookmarks. Damaged files are set aside, single invalid entries are left out and counted.
+- A spare copy is written right after each file, so it never has text of deleted bookmarks. Damaged files are set aside with the date in their name, the latest three of each. Single invalid entries are left out and counted, but if the spare copy is complete, it is used instead.
+- If a file and its spare copy are both damaged, the window's own carry-over copy is used. Without one, the empty list is saved at once, so that the next start isn't taken for the first one.
+- Files are written under a temporary name first. On Windows, renaming is tried again for up to a second, as other programs can block a file. Disks that don't support `fsync` are accepted.
+- The user is told that saving failed only if the bookmark or tracking file couldn't be written. Problems with copies are only logged.
 - Data of a newer version is never overwritten.
 - The view settings (active group, the hide switches) are in `workspaceState`.
 - **Changing the format:** raise the version, and go on reading the old one. Exports of any age may turn up.

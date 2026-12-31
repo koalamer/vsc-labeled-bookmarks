@@ -16,6 +16,8 @@ Tried in 1.151.1, each case opened twice:
 | That second folder removed again | Still the untitled workspace, with its own storage |
 | Untitled workspace saved to a file | **Empty** storage, both `workspaceState` and `storageUri` (also in 1.97.0) |
 
+**Which storage a window gets:** read in the source of 1.97.0 and 1.151.1 (`main.js` and `mainImpl.js`, the same in both). The storage of a single local folder is named by an MD5 hash of its path, together with its inode on Linux, or its creation time on Windows and macOS. So a folder that is deleted and created again, for example by cloning it, gets new storage. This last part was also tried on Linux, in both versions, but nothing on Windows and macOS. For folders that aren't local, only the location counts.
+
 - There is no warning before the restart, and the old storage can't be read.
 - `onDidChangeWorkspaceFolders` isn't reliable when the first folder changes, as extensions restart. So the folders are also compared at every start.
 

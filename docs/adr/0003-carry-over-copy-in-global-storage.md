@@ -4,6 +4,8 @@ When a second folder is added to a single-folder window, VS Code restarts extens
 
 Saving an untitled workspace to a file also gives it new, empty storage. So untitled workspaces save a copy too, which is offered to a new workspace with exactly the same folders.
 
+VS Code also gives a folder new, empty storage if it was deleted and created again, for example by cloning it. The copy is found by the folder's location only, so it is offered then too. It is also used if the bookmark file and its spare copy are both damaged.
+
 ## Considered Options
 
 - **Do nothing:** the user's bookmarks seem to vanish, as they do in 1.x.
@@ -13,4 +15,5 @@ Saving an untitled workspace to a file also gives it new, empty storage. So unti
 
 - A copy is deleted when its folder or untitled workspace hasn't been opened for 90 days. The bookmarks themselves are saved separately, and opening the folder again creates a new copy.
 - Line text is saved in a second place. Deleting bookmarks, turning off line text and deleting old data must update it too.
-- After taking over the copy, the two sets of bookmarks are independent.
+- When a folder was created again, its new storage would overwrite the only copy left. So the copy is renamed before anything is saved, and kept under that name until the user has answered.
+- After taking over the copy of another workspace, the two sets of bookmarks are independent.

@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { BookmarkList, ListData } from './core/bookmark_list';
 import { GroupIcon } from './core/model';
 import { convertOldData } from './core/old_data';
-import { CarryOver, CarryOverOffer } from './storage/carry_over';
+import { CarryOver, CarryOverOffer, OwnCopy } from './storage/carry_over';
 import { KeyValueStore, Storage } from './storage/storage';
 import { findMissingFiles, getOpenFolders, ignoreCase, locatePath, WorkspaceFolders } from './workspace_folders';
 
@@ -18,6 +18,7 @@ export interface OpenOptions {
     readonly defaultGroup: { name: string } & GroupIcon;
     readonly storeLineText: boolean;
     readonly onError: (error: unknown) => void;
+    readonly onSaved: (isSaved: boolean) => void;
 }
 
 export interface MigrationResult {
@@ -35,6 +36,7 @@ export interface OpenedWorkspace {
     readonly skipped: number;
     readonly migration: MigrationResult | undefined;
     readonly carryOver: ReadonlyArray<CarryOverOffer>;
+    readonly ownCopies: ReadonlyArray<OwnCopy>;
 }
 
 export type OpenResult =
@@ -53,7 +55,7 @@ export async function openWorkspace(context: Context, options: OpenOptions): Pro
         directory: context.storageUri?.fsPath,
         state: context.workspaceState,
         carryOver: new CarryOver(vscode.Uri.joinPath(context.globalStorageUri, 'carry-over').fsPath, {
-            folders: open,
+            get folders() { return getOpenFolders(); },
             workspaceFile: workspaceFile?.toString(),
             isUntitled: workspaceFile?.scheme === 'untitled',
             ignoreCase,
@@ -61,6 +63,7 @@ export async function openWorkspace(context: Context, options: OpenOptions): Pro
         isRemote: vscode.env.remoteName !== undefined,
         storeLineText: options.storeLineText,
         onError: options.onError,
+        onSaved: options.onSaved,
     });
 
     try {
@@ -102,7 +105,7 @@ export async function openWorkspace(context: Context, options: OpenOptions): Pro
             damaged: loaded.result === 'damaged' ? 'lost' : loaded.result === 'ok' && loaded.damaged ? 'copy used' : 'no',
             skipped: loaded.result === 'ok' ? loaded.skipped : 0,
             migration: old?.migration,
-            carryOver: await findCarryOver(storage, data !== undefined || loaded.result === 'damaged', options),
+            ...await findCopies(storage, data !== undefined || loaded.result === 'damaged', options),
         };
     } catch (error) {
         return { result: 'failed', error };
@@ -116,6 +119,15 @@ export function takeCarryOver({ list, storage }: OpenedWorkspace, offer: CarryOv
         list.updateFolders(getOpenFolders(), ignoreCase);
     });
     storage.carryOverAnswered();
+}
+
+// Brings back what this folder had before its storage was lost, next to the bookmarks made since.
+export function restoreOwnCopies({ list, storage, ownCopies }: OpenedWorkspace): Promise<void> {
+    list.change('import', () => {
+        ownCopies.forEach(({ data }) => list.merge(data, ignoreCase));
+        list.updateFolders(getOpenFolders(), ignoreCase);
+    });
+    return storage.ownCopiesAnswered(ownCopies);
 }
 
 // The data of version 1.x, or undefined if there is none. It is left as it is, so that going back is possible.
@@ -167,15 +179,17 @@ export function hasOldData(state: KeyValueStore): boolean {
 }
 
 // A problem with old copies must not keep the bookmarks from being used.
-async function findCarryOver(
+async function findCopies(
     storage: Storage, hasOwnData: boolean, options: OpenOptions
-): Promise<ReadonlyArray<CarryOverOffer>> {
-    try {
-        return await storage.findCarryOver(hasOwnData);
-    } catch (error) {
+): Promise<Pick<OpenedWorkspace, 'carryOver' | 'ownCopies'>> {
+    let orNone = (error: unknown) => {
         options.onError(error);
         return [];
-    } finally {
-        void storage.deleteOldCopies();
-    }
+    };
+    let copies = {
+        carryOver: await storage.findCarryOver(hasOwnData).catch(orNone),
+        ownCopies: await storage.findOwnCopies().catch(orNone),
+    };
+    void storage.deleteOldCopies();
+    return copies;
 }

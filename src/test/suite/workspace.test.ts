@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { OpenedWorkspace, openWorkspace, takeCarryOver } from '../../open_workspace';
+import { OpenedWorkspace, openWorkspace, restoreOwnCopies, takeCarryOver } from '../../open_workspace';
 import { CarryOver } from '../../storage/carry_over';
 import { ignoreCase } from '../../workspace_folders';
 import { removeFolder } from './remove';
@@ -17,6 +17,7 @@ suite('Opening a workspace', function () {
 	let directory: string;
 	let values: Map<string, unknown>;
 	let opened: Array<OpenedWorkspace>;
+	let saved: Array<boolean>;
 	let outer: vscode.WorkspaceFolder;
 	let file: vscode.Uri;
 
@@ -24,6 +25,7 @@ suite('Opening a workspace', function () {
 		directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lbm-storage-'));
 		values = new Map();
 		opened = [];
+		saved = [];
 		outer = (vscode.workspace.workspaceFolders ?? []).find(({ name }) => name === 'outer é') ?? assert.fail();
 		file = vscode.Uri.joinPath(outer.uri, 'inner', 'a #1%.txt');
 	});
@@ -44,7 +46,10 @@ suite('Opening a workspace', function () {
 				get: key => values.get(key),
 				update: async (key, value) => { values.set(key, value); },
 			},
-		}, { defaultGroup: { name: 'default', ...icon }, storeLineText: true, onError: error => { throw error; } });
+		}, {
+			defaultGroup: { name: 'default', ...icon }, storeLineText: true,
+			onError: error => { throw error; }, onSaved: isSaved => { saved.push(isSaved); }
+		});
 		if (result.result !== 'ok') {
 			throw result.result === 'failed' ? result.error : new Error(result.result);
 		}
@@ -103,6 +108,40 @@ suite('Opening a workspace', function () {
 		let second = await open();
 		assert.strictEqual(second.migration, undefined);
 		assert.strictEqual(second.list.bookmarks.length, 2);
+	});
+
+	test('damaged files without a copy are not taken for the first start', async () => {
+		values.set('vscLabeledBookmarks.bookmarks', [{
+			fsPath: file.fsPath, lineNumber: 1, characterNumber: 0, label: 'x', lineText: 'two', groupName: 'old'
+		}]);
+		fs.mkdirSync(path.join(directory, 'own'));
+		fs.writeFileSync(path.join(directory, 'own', 'bookmarks.json'), 'x');
+
+		let first = await open();
+		assert.strictEqual(first.damaged, 'lost');
+		await first.storage.close();
+		assert.deepStrictEqual(saved, [true]);
+
+		let second = await open();
+		assert.deepStrictEqual([second.damaged, second.migration], ['no', undefined]);
+		assert.strictEqual(second.list.bookmarks.length, 0);
+	});
+
+	test('restoring what the folder had before its storage was lost', async () => {
+		let first = await open();
+		let ref = first.folders.locate(file) ?? assert.fail();
+		let add = ({ list }: OpenedWorkspace, line: number) => list.addBookmark({
+			...ref, folder: list.folders[1].id, group: list.activeGroup.id, line, column: 0, label: undefined, lineText: undefined
+		});
+		add(first, 0);
+		let deleted: Array<unknown> = [];
+		let copy = { fileName: 'x', data: first.list.getData() };
+		first.list.deleteBookmarks([first.list.bookmarks[0].id]);
+		add(first, 1);
+		first.storage.ownCopiesAnswered = async copies => { deleted.push(...copies); };
+		await restoreOwnCopies({ ...first, ownCopies: [copy] });
+		assert.deepStrictEqual(first.list.bookmarks.map(({ line }) => line), [0, 1]);
+		assert.deepStrictEqual(deleted, [copy]);
 	});
 
 	test('taking over the bookmarks of a folder that was open alone', async () => {

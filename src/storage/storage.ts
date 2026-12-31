@@ -3,8 +3,8 @@ import { BookmarkList, ListChange, ListData } from '../core/bookmark_list';
 import {
     parseBookmarks, parseTracking, serializeBookmarks, serializeCombined, SerializeOptions, serializeTracking
 } from '../core/data_format';
-import { CarryOver, CarryOverOffer } from './carry_over';
-import { SafeFile } from './safe_file';
+import { CarryOver, CarryOverOffer, OwnCopy } from './carry_over';
+import { ReadResult, SafeFile } from './safe_file';
 
 const trackingDelay = 1000;
 
@@ -30,7 +30,8 @@ export interface StorageOptions {
     readonly carryOver: CarryOver | undefined;
     readonly isRemote: boolean;
     readonly storeLineText: boolean;
-    readonly onError: (error: unknown) => void;
+    readonly onError: (error: unknown) => void; // everything that failed, for the log
+    readonly onSaved: (isSaved: boolean) => void; // after each try to save bookmarks or tracking data
 }
 
 export type LoadResult =
@@ -67,13 +68,15 @@ export class Storage {
 
     public async load(): Promise<LoadResult> {
         if (this.bookmarkFile === undefined || this.trackingFile === undefined) {
-            return { result: 'missing' };
+            return this.loadCopy('missing');
         }
 
         let bookmarks = await this.bookmarkFile.read(parseBookmarks);
         if (bookmarks.result === 'newer') {
             return bookmarks;
         }
+        // Damaged files are replaced as soon as there is a list. Without a file, the next start would look like the first.
+        this.unsaved.bookmarks = !isIntact(bookmarks);
         if (bookmarks.result !== 'ok') {
             return this.loadCopy(bookmarks.result);
         }
@@ -83,6 +86,7 @@ export class Storage {
         if (tracking.result === 'newer') {
             return tracking;
         }
+        this.unsaved.tracking = !isIntact(tracking);
         return {
             ...bookmarks,
             data: { ...bookmarks.data, trackedFiles: tracking.result === 'ok' ? tracking.data : [] },
@@ -93,7 +97,8 @@ export class Storage {
     public attach(list: BookmarkList) {
         this.list = list;
         this.subscription = list.onDidChange(change => this.onListChanged(change));
-        this.enqueue(() => this.saveCarryOver());
+        void this.enqueue(() => this.saveChanges());
+        void this.enqueue(() => this.saveCarryOver());
     }
 
     public saveAll(): Promise<void> {
@@ -157,21 +162,46 @@ export class Storage {
         this.updateState(carryOverKey, 'done');
     }
 
+    // The bookmarks this folder or untitled workspace had before its storage was lost, until the user has answered.
+    public async findOwnCopies(): Promise<Array<OwnCopy>> {
+        return await this.options.carryOver?.findOwn() ?? [];
+    }
+
+    // Deletes them, but only once everything that was restored from them is saved.
+    public ownCopiesAnswered(copies: ReadonlyArray<OwnCopy>): Promise<void> {
+        return this.enqueue(async () => {
+            await this.saveChanges();
+            await this.options.carryOver?.deleteOwn(copies);
+        });
+    }
+
     public deleteOldCopies(): Promise<void> {
         return this.enqueue(async () => { await this.options.carryOver?.deleteOld(Date.now()); });
     }
 
-    // For remote windows: the files are on the remote machine, which may have been rebuilt.
-    private loadCopy(result: 'missing' | 'damaged'): LoadResult {
+    private async loadCopy(result: 'missing' | 'damaged'): Promise<LoadResult> {
+        // for remote windows: the files are on the remote machine, which may have been rebuilt
         let copy = this.options.state.get(copyKey);
-        if (typeof copy !== 'string') {
-            return { result };
-        }
-        let parsed = parseBookmarks(copy);
-        if (parsed.result === 'ok') {
+        let parsed = typeof copy === 'string' ? parseBookmarks(copy) : undefined;
+        if (parsed?.result === 'ok') {
             return { ...parsed, damaged: result === 'damaged' };
         }
-        return parsed.result === 'newer' ? parsed : { result };
+        if (parsed?.result === 'newer') {
+            return parsed;
+        }
+
+        let own = await this.options.carryOver?.readOwn();
+        if (own === undefined || own.result === 'newer') {
+            return own ?? { result };
+        }
+        if (result === 'damaged') {
+            this.unsaved.tracking = true;
+            return { ...own, damaged: true };
+        }
+        // Perhaps the folder was replaced by another one, so the user is asked. It has to be set aside before
+        // anything is saved. If that fails, the bookmarks can't be used, as the copy would be overwritten.
+        await this.options.carryOver?.setAsideOwn();
+        return { result };
     }
 
     private onListChanged(change: ListChange) {
@@ -203,13 +233,10 @@ export class Storage {
         // both from the same moment
         this.unsaved = { bookmarks: false, tracking: false };
         let data = this.list.getData();
+        let text = serializeBookmarks(data, this.serializeOptions());
         try {
             if (unsaved.bookmarks) {
-                let text = this.serialize(data);
                 await this.bookmarkFile?.write(text);
-                if (this.options.isRemote) {
-                    await this.options.state.update(copyKey, text);
-                }
             }
             if (unsaved.tracking) {
                 await this.trackingFile?.write(serializeTracking(data.trackedFiles ?? []));
@@ -218,20 +245,29 @@ export class Storage {
             // tried again with the next change, and when closing
             this.unsaved.bookmarks ||= unsaved.bookmarks;
             this.unsaved.tracking ||= unsaved.tracking;
+            this.options.onSaved(false);
             throw error;
         }
-        await this.saveCarryOver();
-    }
+        this.options.onSaved(true);
 
-    private async saveCarryOver() {
-        let data = this.list?.getData();
-        if (data !== undefined) {
-            await this.options.carryOver?.save(serializeCombined(data, this.serializeOptions()), data.bookmarks.length === 0);
+        await this.saveCarryOver();
+        // last, as VS Code refuses it while the window closes
+        if (unsaved.bookmarks && this.options.isRemote) {
+            this.updateState(copyKey, text);
         }
     }
 
-    private serialize(data: ListData): string {
-        return serializeBookmarks(data, this.serializeOptions());
+    // A problem with it must not look as if the bookmarks weren't saved.
+    private async saveCarryOver() {
+        let data = this.list?.getData();
+        if (data === undefined) {
+            return;
+        }
+        try {
+            await this.options.carryOver?.save(serializeCombined(data, this.serializeOptions()), data.bookmarks.length === 0);
+        } catch (error) {
+            this.options.onError(error);
+        }
     }
 
     private serializeOptions(): SerializeOptions {
@@ -248,4 +284,9 @@ export class Storage {
         this.queue = this.queue.then(action).catch(error => this.options.onError(error));
         return this.queue;
     }
+}
+
+// False if there is something that saving replaces: a damaged file, or one with invalid entries.
+function isIntact(read: ReadResult<unknown>): boolean {
+    return read.result === 'missing' || read.result === 'ok' && !read.damaged && read.skipped === 0;
 }

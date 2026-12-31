@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { BookmarkList } from '../../core/bookmark_list';
 import { CarryOver, WindowInfo } from '../../storage/carry_over';
+import { writeWhole } from '../../storage/safe_file';
 import { KeyValueStore, Storage, StorageOptions } from '../../storage/storage';
 import { add, file, firstGroup, makeList } from '../core/helpers';
 
@@ -21,11 +22,13 @@ suite('storage', () => {
     let directory: string;
     let state: FakeState;
     let errors: Array<unknown>;
+    let saved: Array<boolean>; // whether each attempt to save succeeded
 
     setup(() => {
         directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lbm-storage-'));
         state = new FakeState();
         errors = [];
+        saved = [];
     });
 
     teardown(() => {
@@ -35,12 +38,14 @@ suite('storage', () => {
     let at = (name: string) => path.join(directory, name);
     let read = (name: string) => fs.readFileSync(at(name), 'utf8');
     let names = () => fs.readdirSync(directory).sort();
+    let damagedNames = (start: string) => names().filter(name => name.startsWith(start + '.damaged.'));
+    let readDamaged = (start: string) => damagedNames(start).map(read);
     let wait = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds));
 
     function open(values: Partial<StorageOptions> = {}): Storage {
         return new Storage({
             directory, state, carryOver: undefined, isRemote: false, storeLineText: true,
-            onError: error => errors.push(error), ...values
+            onError: error => errors.push(error), onSaved: isSaved => saved.push(isSaved), ...values
         });
     }
 
@@ -109,8 +114,18 @@ suite('storage', () => {
             let loaded = await load();
             assert.strictEqual(loaded.damaged, true);
             assert.deepStrictEqual(loaded.data, list.getData());
-            assert.strictEqual(read('bookmarks.damaged.json'), content);
+            assert.strictEqual(readDamaged('bookmarks').pop(), content);
         }
+    });
+
+    test('the latest three damaged files are kept', async () => {
+        await save();
+        for (let content of ['a', 'b', 'c', 'd', 'e']) {
+            fs.writeFileSync(at('bookmarks.json'), content);
+            await load();
+            await wait(2);
+        }
+        assert.deepStrictEqual(readDamaged('bookmarks'), ['c', 'd', 'e']);
     });
 
     test('both copies damaged', async () => {
@@ -118,8 +133,19 @@ suite('storage', () => {
         fs.writeFileSync(at('bookmarks.json'), 'x');
         fs.writeFileSync(at('bookmarks.spare.json'), 'y');
         assert.deepStrictEqual(await open().load(), { result: 'damaged' });
-        assert.strictEqual(read('bookmarks.damaged.json'), 'x');
-        assert.strictEqual(read('bookmarks.spare.damaged.json'), 'y');
+        assert.deepStrictEqual(readDamaged('bookmarks'), ['x']);
+        assert.deepStrictEqual(readDamaged('bookmarks.spare'), ['y']);
+    });
+
+    test('after damage without any copy, the next start finds an empty list', async () => {
+        await save();
+        fs.writeFileSync(at('bookmarks.json'), 'x');
+        fs.writeFileSync(at('bookmarks.spare.json'), 'y');
+        let storage = open();
+        assert.strictEqual((await storage.load()).result, 'damaged');
+        storage.attach(makeList());
+        await storage.close();
+        assert.strictEqual((await load()).data.bookmarks.length, 0);
     });
 
     test('damaged tracking data costs no bookmark', async () => {
@@ -135,8 +161,28 @@ suite('storage', () => {
         let content = JSON.parse(read('bookmarks.json'));
         content.bookmarks[0].line = 'x';
         fs.writeFileSync(at('bookmarks.json'), JSON.stringify(content));
-        assert.strictEqual((await load()).skipped, 1);
-        assert.strictEqual(read('bookmarks.damaged.json'), JSON.stringify(content));
+        fs.writeFileSync(at('bookmarks.spare.json'), JSON.stringify(content));
+        let storage = open();
+        let loaded = await storage.load();
+        assert.ok(loaded.result === 'ok');
+        assert.deepStrictEqual([loaded.skipped, loaded.damaged, loaded.data.bookmarks.length], [1, false, 1]);
+        assert.deepStrictEqual(readDamaged('bookmarks'), [JSON.stringify(content)]);
+
+        // saved without them, so that they are reported and set aside only once
+        storage.attach(new BookmarkList(loaded.data, firstGroup));
+        await storage.close();
+        assert.strictEqual((await load()).skipped, 0);
+    });
+
+    test('a complete spare copy is used instead of a file with invalid entries', async () => {
+        let { list } = await save();
+        let content = JSON.parse(read('bookmarks.json'));
+        content.bookmarks[0].line = 'x';
+        fs.writeFileSync(at('bookmarks.json'), JSON.stringify(content));
+        let loaded = await load();
+        assert.deepStrictEqual([loaded.skipped, loaded.damaged], [0, true]);
+        assert.deepStrictEqual(loaded.data, list.getData());
+        assert.deepStrictEqual(readDamaged('bookmarks'), [JSON.stringify(content)]);
     });
 
     test('data of a newer version is left alone', async () => {
@@ -163,8 +209,10 @@ suite('storage', () => {
         add(list, 1);
         await storage.flush();
         assert.ok(errors.length > 0);
+        assert.ok(saved.length > 0 && !saved.includes(true));
         fs.unlinkSync(blocked);
         await storage.close();
+        assert.strictEqual(saved.pop(), true);
         assert.strictEqual((await load({ directory: blocked })).data.bookmarks.length, 1);
     });
 
@@ -176,7 +224,9 @@ suite('storage', () => {
         await storage.flush();
         names().forEach(name => assert.ok(!read(name).includes('secret'), name));
 
-        fs.writeFileSync(at('bookmarks.damaged.json'), 'lineText');
+        fs.writeFileSync(at('bookmarks.damaged.json'), 'lineText'); // the name in earlier versions
+        fs.writeFileSync(at('bookmarks.damaged.2026-12-31T10-00-00-000Z.json'), 'lineText');
+        fs.writeFileSync(at('bookmarks.spare.damaged.2026-12-31T10-00-00-000Z.json'), 'lineText');
         await storage.setStoreLineText(false);
         names().forEach(name => assert.ok(!read(name).includes('lineText'), name));
         assert.strictEqual((await load()).data.bookmarks.length, 2);
@@ -187,6 +237,93 @@ suite('storage', () => {
         names().forEach(name => fs.unlinkSync(at(name)));
         let { data } = await load({ isRemote: true });
         assert.deepStrictEqual(data.bookmarks, list.getData().bookmarks);
+    });
+
+    test('a refused copy of a remote window costs nothing else', async () => {
+        let { list, storage } = await save({ isRemote: true, carryOver: undefined });
+        saved = [];
+        state.update = async () => { throw new Error('Canceled'); };
+        list.change('user', () => {
+            list.setPosition(list.bookmarks[0].id, { line: 20 });
+            list.deleteTrackedFile(file);
+        });
+        await storage.close();
+        let { data } = await load();
+        assert.deepStrictEqual([data.bookmarks[0].line, data.trackedFiles], [20, []]);
+        assert.strictEqual(errors.length, 1);
+        assert.deepStrictEqual([...new Set(saved)], [true]);
+    });
+
+    suite('writing', () => {
+        let original = { ...fs.promises };
+        let platform = process.platform;
+        let setPlatform = (value: string) => Object.defineProperty(process, 'platform', { value });
+        let failure = (code: string) => Object.assign(new Error(code), { code });
+
+        teardown(() => {
+            Object.assign(fs.promises, { rename: original.rename, open: original.open });
+            setPlatform(platform);
+        });
+
+        // Renaming fails this many times. Returns how often it was tried.
+        function blockRename(times: number, code: string): () => number {
+            let tries = 0;
+            fs.promises.rename = async (from, to) => {
+                if (++tries <= times) {
+                    throw failure(code);
+                }
+                return original.rename(from, to);
+            };
+            return () => tries;
+        }
+
+        function failSync(code: string) {
+            fs.promises.open = async (...args) => {
+                let handle = await original.open(...args);
+                handle.sync = async () => { throw failure(code); };
+                return handle;
+            };
+        }
+
+        test('a file that another program uses is tried again on Windows', async () => {
+            setPlatform('win32');
+            for (let code of ['EPERM', 'EACCES', 'EBUSY']) {
+                let tries = blockRename(3, code);
+                await writeWhole(at('x.json'), code);
+                assert.strictEqual(tries(), 4);
+                assert.strictEqual(read('x.json'), code);
+            }
+        });
+
+        test('but not for longer than a second, for other errors, or on other systems', async () => {
+            setPlatform('win32');
+            blockRename(Infinity, 'EBUSY');
+            let start = Date.now();
+            await assert.rejects(writeWhole(at('x.json'), 'x'), { code: 'EBUSY' });
+            let time = Date.now() - start;
+            assert.ok(time > 500 && time < 1500, String(time));
+
+            let tries = blockRename(1, 'ENOSPC');
+            await assert.rejects(writeWhole(at('x.json'), 'x'), { code: 'ENOSPC' });
+            assert.strictEqual(tries(), 1);
+
+            setPlatform('linux');
+            tries = blockRename(1, 'EPERM');
+            await assert.rejects(writeWhole(at('x.json'), 'x'), { code: 'EPERM' });
+            assert.strictEqual(tries(), 1);
+            assert.deepStrictEqual(names(), [], 'no temporary file stays behind');
+        });
+
+        test('disks without fsync', async () => {
+            for (let code of ['EINVAL', 'ENOSYS', 'ENOTSUP']) {
+                failSync(code);
+                await writeWhole(at('x.json'), code);
+                assert.strictEqual(read('x.json'), code);
+            }
+            failSync('ENOSPC');
+            await assert.rejects(writeWhole(at('x.json'), 'x'), { code: 'ENOSPC' });
+            assert.deepStrictEqual([names(), read('x.json')], [['x.json'], 'ENOTSUP']);
+        });
     });
 
     test('view settings', async () => {
@@ -242,6 +379,210 @@ suite('storage', () => {
             assert.deepStrictEqual(await offers({ ...saved, folders: [two] }), ['untitled workspace: two 2']);
         });
 
+        test('folders added while an untitled workspace is open', async () => {
+            let three = { name: 'three', uri: 'file:///three' };
+            let info = { ...untitled, folders: [one, two] };
+            let { list, storage } = await save({
+                carryOver: new CarryOver(at('carry-over'), { ignoreCase: false, ...info, get folders() { return info.folders; } })
+            });
+            info.folders = [one, two, three];
+            add(list, 5);
+            await storage.flush();
+            assert.strictEqual(copies().length, 1);
+            let saved = { workspaceFile: 'file:///x.code-workspace' };
+            assert.deepStrictEqual(await offers({ ...saved, folders: info.folders }), ['untitled workspace: one, two, three 3']);
+            // adding a folder inside another one doesn't change the list, so nothing is saved
+            let inner = { name: 'inner', uri: 'file:///one/inner' };
+            assert.strictEqual((await offers({ ...saved, folders: [...info.folders, inner] })).length, 1);
+        });
+
+        test('one that is gone doesn\'t hide the others', async () => {
+            await save({ carryOver: carryOver({ ...untitled, folders: [one, two] }) });
+            let { readdir } = fs.promises;
+            fs.promises.readdir = (async () => [`folder-${'0'.repeat(32)}.json`, ...copies()]) as unknown as typeof readdir;
+            try {
+                assert.strictEqual((await offers({ workspaceFile: 'file:///x.code-workspace', folders: [one, two] })).length, 1);
+            } finally {
+                fs.promises.readdir = readdir;
+            }
+        });
+
+        // -- the window's own copy --
+
+        let bookmarkCounts = async (storage: Storage) => (await storage.findOwnCopies()).map(({ data }) => data.bookmarks.length);
+
+        // As at the start of a window with the folder.
+        async function start(values: Partial<StorageOptions> = {}) {
+            let storage = open({ carryOver: carryOver({}), ...values });
+            let loaded = await storage.load();
+            let list = new BookmarkList(loaded.result === 'ok' ? loaded.data : { folders: [], groups: [], bookmarks: [] }, firstGroup);
+            list.updateFolders([one], false);
+            storage.attach(list);
+            await storage.deleteOldCopies();
+            return { storage, list, loaded };
+        }
+
+        let addTo = (list: BookmarkList, line: number) => list.addBookmark({
+            group: list.activeGroup.id, folder: list.folders[0].id, path: 'a.ts', line, column: 0,
+            label: undefined, lineText: undefined
+        });
+
+        // VS Code gives a folder that was deleted and created again new storage.
+        function loseStorage() {
+            names().filter(name => name.endsWith('.json')).forEach(name => fs.unlinkSync(at(name)));
+            state = new FakeState();
+        }
+
+        test('used if both files are damaged', async () => {
+            let { list, storage } = await start();
+            addTo(list, 1);
+            await storage.close();
+            fs.writeFileSync(at('bookmarks.json'), 'x');
+            fs.writeFileSync(at('bookmarks.spare.json'), 'y');
+
+            let second = await start();
+            assert.ok(second.loaded.result === 'ok');
+            assert.deepStrictEqual([second.loaded.damaged, second.list.bookmarks.length], [true, 1]);
+            await second.storage.close();
+
+            let third = await start();
+            assert.ok(third.loaded.result === 'ok' && !third.loaded.damaged);
+            assert.deepStrictEqual([third.list.bookmarks.length, await bookmarkCounts(third.storage)], [1, []]);
+        });
+
+        test('offered if there are no files, until answered', async () => {
+            let first = await start();
+            addTo(first.list, 1);
+            addTo(first.list, 2);
+            await first.storage.close();
+            loseStorage();
+
+            // closed without an answer
+            let second = await start();
+            assert.strictEqual(second.loaded.result, 'missing');
+            assert.deepStrictEqual(await bookmarkCounts(second.storage), [2]);
+            await second.storage.close();
+
+            // bookmarks are added and deleted before the answer
+            let third = await start();
+            assert.deepStrictEqual(await bookmarkCounts(third.storage), [2]);
+            let added = addTo(third.list, 3);
+            await third.storage.close();
+            let fourth = await start();
+            assert.strictEqual(fourth.loaded.result, 'ok');
+            assert.deepStrictEqual(await bookmarkCounts(fourth.storage), [2]);
+            fourth.list.deleteBookmarks([added.id]);
+            await fourth.storage.close();
+
+            let fifth = await start();
+            let found = await fifth.storage.findOwnCopies();
+            fifth.list.merge(found[0].data, false);
+            await fifth.storage.ownCopiesAnswered(found);
+            assert.strictEqual(copies().length, 1);
+            let sixth = await start();
+            assert.deepStrictEqual([sixth.list.bookmarks.length, await bookmarkCounts(sixth.storage)], [2, []]);
+            assert.deepStrictEqual(errors, []);
+        });
+
+        test('kept if the restored bookmarks could not be saved', async () => {
+            let first = await start();
+            addTo(first.list, 1);
+            await first.storage.close();
+            loseStorage();
+            fs.writeFileSync(at('blocked'), '');
+            let values = { directory: path.join(at('blocked'), 'x') };
+            let second = open({ carryOver: carryOver({}) });
+            await second.load();
+            let list = makeList();
+            let failing = open({ ...values, carryOver: carryOver({}) });
+            failing.attach(list);
+            let found = await failing.findOwnCopies();
+            list.merge(found[0].data, false);
+            await failing.ownCopiesAnswered(found);
+            assert.deepStrictEqual(await bookmarkCounts(open({ carryOver: carryOver({}) })), [1]);
+        });
+
+        test('each one is offered if the storage is lost again before the answer', async () => {
+            let first = await start();
+            addTo(first.list, 1);
+            await first.storage.close();
+            loseStorage();
+            let second = await start();
+            addTo(second.list, 2);
+            addTo(second.list, 3);
+            await second.storage.close();
+            loseStorage();
+            assert.deepStrictEqual(await bookmarkCounts((await start()).storage), [1, 2]);
+        });
+
+        test('not offered if the user deleted all bookmarks', async () => {
+            let { list, storage } = await start();
+            let { id } = addTo(list, 1);
+            await storage.flush();
+            list.deleteBookmarks([id]);
+            await storage.close();
+            let next = await start();
+            assert.strictEqual(next.loaded.result, 'ok');
+            assert.deepStrictEqual(await bookmarkCounts(next.storage), []);
+        });
+
+        test('an unreadable one is no obstacle, one of a newer version is left alone', async () => {
+            let { list, storage } = await start();
+            addTo(list, 1);
+            await storage.close();
+            let [name] = copies();
+            let newer = JSON.stringify({ ...JSON.parse(read('carry-over/' + name)), version: 2 });
+            for (let damaged of [false, true]) {
+                loseStorage();
+                if (damaged) {
+                    fs.writeFileSync(at('bookmarks.json'), 'x');
+                }
+                fs.writeFileSync(at('carry-over/' + name), newer);
+                assert.deepStrictEqual(await open({ carryOver: carryOver({}) }).load(), { result: 'newer' });
+                assert.strictEqual(read('carry-over/' + name), newer);
+            }
+            loseStorage();
+            fs.writeFileSync(at('carry-over/' + name), 'x');
+            let next = await start();
+            assert.strictEqual(next.loaded.result, 'missing');
+            assert.deepStrictEqual(await bookmarkCounts(next.storage), []);
+        });
+
+        test('without storage of its own, a window still gets its copy', async () => {
+            let first = await start({ directory: undefined });
+            addTo(first.list, 1);
+            await first.storage.close();
+            assert.deepStrictEqual(await bookmarkCounts((await start({ directory: undefined })).storage), [1]);
+        });
+
+        test('an unanswered one is also offered to a workspace with several folders', async () => {
+            let first = await start();
+            addTo(first.list, 1);
+            await first.storage.close();
+            loseStorage();
+            await (await start()).storage.close();
+            assert.deepStrictEqual(await offers({ ...untitled, folders: [one, two] }), ['folder: one 1']);
+        });
+
+        test('an unanswered one stays as long as its folder is opened', async () => {
+            let first = await start();
+            addTo(first.list, 1);
+            await first.storage.close();
+            loseStorage();
+            await (await start()).storage.close();
+            let [name] = copies();
+            let day = 24 * 60 * 60 * 1000;
+            let old = new Date(Date.now() - 91 * day);
+            fs.utimesSync(at('carry-over/' + name), old, old);
+            await carryOver({}).deleteOld(Date.now());
+            assert.strictEqual(copies().length, 1);
+            await carryOver({}).findOwn();
+            await carryOver({ folders: [two] }).deleteOld(Date.now());
+            assert.strictEqual(copies().length, 1);
+            await carryOver({ folders: [two] }).deleteOld(Date.now() + 91 * day);
+            assert.strictEqual(copies().length, 0);
+        });
+
         test('saved workspaces have no copy', async () => {
             await save({ carryOver: carryOver({ workspaceFile: 'file:///x.code-workspace' }) });
             assert.deepStrictEqual(copies(), []);
@@ -261,10 +602,13 @@ suite('storage', () => {
         test('deleted after 90 days, unless it is open', async () => {
             await save({ carryOver: carryOver({}) });
             fs.writeFileSync(at('carry-over/other.json'), '');
+            fs.writeFileSync(at(`carry-over/folder-${'0'.repeat(32)}.json.tmp`), '');
             let days = (count: number) => Date.now() + count * 24 * 60 * 60 * 1000;
             await carryOver({ folders: [two] }).deleteOld(days(89));
+            await carryOver({}).deleteOld(days(89));
+            assert.strictEqual(copies().length, 3);
             await carryOver({}).deleteOld(days(91));
-            assert.strictEqual(copies().length, 2);
+            assert.strictEqual(copies().length, 2, 'only its own one is left, besides a file that is not a copy');
             await carryOver({ folders: [two] }).deleteOld(days(91));
             assert.deepStrictEqual(copies(), ['other.json']);
         });

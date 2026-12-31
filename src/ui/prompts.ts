@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { Folder, FileRef } from '../core/model';
-import { OpenedWorkspace, takeCarryOver } from '../open_workspace';
+import { OpenedWorkspace, restoreOwnCopies, takeCarryOver } from '../open_workspace';
 import { CarryOverOffer } from '../storage/carry_over';
 import { confirm } from './dialogs';
 import { Exporter } from './exporter';
@@ -39,6 +39,7 @@ export class Prompts {
 
     public start() {
         this.reportOpening();
+        void this.offerOwnCopies();
         void this.offerCarryOver();
         void this.askAboutMissingFolders();
     }
@@ -51,7 +52,7 @@ export class Prompts {
             );
         } else if (damaged === 'copy used') {
             void vscode.window.showWarningMessage(
-                'The saved bookmarks of this workspace were damaged. They were restored from the spare copy.'
+                'The saved bookmarks of this workspace were damaged. They were restored from a copy.'
             );
         }
         if (skipped > 0) {
@@ -92,6 +93,28 @@ export class Prompts {
                     `The bookmarks of ${quotedNames(folders)} are still there when the folder is opened alone.`
                 );
             }
+        }
+    }
+
+    // VS Code has lost the storage of this folder, but there is still a copy. Why is only a guess.
+    private async offerOwnCopies() {
+        let { list, storage, ownCopies } = this.workspace;
+        if (ownCopies.length === 0) {
+            return;
+        }
+        let bookmarks = countText(ownCopies.reduce((sum, { data }) => sum + data.bookmarks.length, 0), 'bookmark');
+        let restore = 'Restore Bookmarks';
+        let remove = 'Delete Copy';
+        let answer = await vscode.window.showInformationMessage(
+            `Earlier bookmarks of ${quotedNames(list.folders)} are no longer in VS Code's storage, but there is still a copy`
+            + ` of ${bookmarks}. This can happen after a folder was deleted and created again, for example by cloning it.`
+            + ' Restore them from the copy?',
+            restore, remove
+        );
+        if (answer === restore) {
+            await restoreOwnCopies(this.workspace);
+        } else if (answer === remove && await confirm(`Delete the copy of ${bookmarks}?`, 'Delete')) {
+            await storage.ownCopiesAnswered(ownCopies);
         }
     }
 
@@ -206,8 +229,8 @@ function carryOverQuestion(offers: ReadonlyArray<CarryOverOffer>): string {
         + ' so without copying, there is no other way to these bookmarks.';
 }
 
-function quotedNames(offers: ReadonlyArray<CarryOverOffer>): string {
-    return offers.map(({ name }) => `"${name}"`).join(', ');
+function quotedNames(named: ReadonlyArray<{ readonly name: string }>): string {
+    return named.map(({ name }) => `"${name}"`).join(', ');
 }
 
 async function pickOffer(offers: ReadonlyArray<CarryOverOffer>): Promise<CarryOverOffer | undefined> {

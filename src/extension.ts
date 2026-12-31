@@ -23,14 +23,18 @@ export async function activate(context: vscode.ExtensionContext) {
     let settings = new Settings();
     context.subscriptions.push(log, settings);
 
-    let wasSavingFailureShown = false;
+    let isFailureShown = false;
     let opened = await openWorkspace(context, {
         defaultGroup: settings.defaultGroup,
         storeLineText: settings.values.storeLineText,
         onError: error => {
             log.error('Saving or cleaning up failed: ' + describeError(error));
-            if (!wasSavingFailureShown) {
-                wasSavingFailureShown = true;
+        },
+        // shown once, and again if it fails after it worked in the meantime
+        onSaved: isSaved => {
+            let isNew = !isSaved && !isFailureShown;
+            isFailureShown = !isSaved;
+            if (isNew) {
                 void vscode.window.showErrorMessage(
                     'The bookmarks could not be saved. This is tried again with every change of a bookmark.'
                 );

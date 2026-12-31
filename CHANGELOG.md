@@ -15,6 +15,7 @@ A complete rewrite. Your bookmarks are taken over from 1.x, and the old data is 
 - Export and import of bookmarks
 - Next and previous bookmark within the current file, for the active group (`ctrl+shift+alt+k` and `j`) or all groups (`shift+alt+b k` and `j`)
 - Support for workspaces with several folders. When you add or remove a folder, you can take the bookmarks along
+- When a folder was deleted and cloned again, you can restore its bookmarks
 - A stacked icon for lines with several bookmarks
 - Right-click menu in the tree view, with new actions such as "Move to Group"
 - New bookmark icon with tighter corners, an own icon in the Activity Bar, and group icons in lists and the status bar
