@@ -12,7 +12,8 @@ suite('links to files', () => {
     let outside: string;
 
     setup(() => {
-        base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lbm-links-')));
+        // native, as the other one keeps short names on Windows, such as RUNNER~1
+        base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'lbm-links-')));
         [one, two, outside] = ['one', 'two', 'outside'].map(name => path.join(base, name));
         [one, two, outside].forEach(folder => fs.mkdirSync(folder));
         fs.mkdirSync(path.join(one, 'src'));
