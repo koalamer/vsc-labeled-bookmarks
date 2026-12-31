@@ -268,7 +268,8 @@ export class FileChecks {
         let unsure = isChanged ? bookmarks.filter(({ id }) => !isPlacedNow(id)) : [];
         this.addSnapshot(
             file, text, new Map(unsure.map(bookmark => [bookmark.id, bookmark])),
-            tracked?.contentId === undefined ? 'unchecked' : 'changed',
+            // A later change inherits this. If all positions are right so far, the tracker can follow it from here.
+            !isChanged ? 'keep' : tracked?.contentId === undefined ? 'unchecked' : 'changed',
             mustRecord || isChanged || bookmarks.some(({ id }) => this.confirmed.has(id))
                 || !isRecorded(tracked, bookmarks.filter(isCertain).map(({ id }) => id))
         );

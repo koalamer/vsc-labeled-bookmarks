@@ -494,6 +494,40 @@ suite('Files changed by other programs', function () {
 		assert.strictEqual(state(), 'L10:10z');
 	});
 
+	test('a line at the end is removed by an outside change during a check that had nothing to place', async () => {
+		let isGateClosed = false;
+		let waiting = 0;
+		close();
+		connect({ folders: [], groups: [], bookmarks: [] }, {
+			getGit: async () => {
+				waiting++;
+				while (isGateClosed) {
+					await sleep(20);
+				}
+				return undefined;
+			}
+		});
+		write(text());
+		let { document } = await open();
+		add(5, 38);
+		await untilRecorded();
+		isGateClosed = true;
+		waiting = 0;
+		let running = checks.check(ref(), true);
+		for (let i = 0; i < 100 && waiting === 0; i++) {
+			await sleep(20);
+		}
+		assert.ok(waiting > 0);
+		write(['new', 'new', ...lines.slice(0, 20)].join('\n'));
+		for (let i = 0; i < 100 && document.lineAt(0).text !== 'new'; i++) {
+			await sleep(20);
+		}
+		assert.strictEqual(document.lineAt(0).text, 'new');
+		isGateClosed = false;
+		await running;
+		await until('L5:7 L38:38z');
+	});
+
 	test('a bookmark added or moved during a check is recorded', async () => {
 		let gate = connectWithGate();
 		commit(text());

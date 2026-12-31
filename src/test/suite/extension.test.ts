@@ -263,6 +263,10 @@ suite('Extension Test Suite', function () {
 		await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
 		let changed = ['new', 'new', ...Array.from({ length: 12 }, (_, i) => 'line ' + i)];
 		fs.writeFileSync(other.document.uri.fsPath, changed.join('\n'));
+		// VS Code keeps the file loaded for a while, and can take some time to notice the change
+		for (let i = 0; i < 50 && !other.document.isClosed && other.document.lineAt(0).text !== 'new'; i++) {
+			await sleep(100);
+		}
 
 		editor = await vscode.window.showTextDocument(editor.document, { preview: false });
 		assert.strictEqual(await stepFrom(5, 'navigateToNextBookmark'), 10);
