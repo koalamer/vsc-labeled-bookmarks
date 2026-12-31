@@ -154,7 +154,7 @@ suite('Placement history', () => {
         ]));
         list.setPosition(id, { path: 'src/b.ts' });
         assert.deepStrictEqual(list.getTrackedFile(file)?.placements.map(({ bookmark }) => bookmark), [other]);
-        list.forgetPlacements(other);
+        list.forgetPlacements([other]);
         assert.deepStrictEqual(list.getTrackedFile(file)?.versions, []);
         list.deleteBookmarks([other]);
         assert.strictEqual(list.getTrackedFile(file), undefined);

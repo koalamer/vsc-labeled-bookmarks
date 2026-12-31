@@ -122,8 +122,10 @@ Version 1 of the format, in the extension's private folder:
 ## Import and export
 
 - The preview runs the same code as the import, on a copy of the list, so its numbers can't differ.
-- A single invalid entry rejects the whole file. Limits: 10 MB and 10,000 bookmarks. Only the latest 1000 versions per file are used, so that a bad file can't freeze the editor.
-- An export is checked with the import's code before it is written, as "Export and Delete" relies on it. If it is too large, the placement history is left out.
+- An import only has to handle files that an export made (owner). The whole file is checked once, before anything is used: a file with anything an export can't contain is refused, with a message that names the first problem and the number of the entry, but nothing of the content. Fields that exports don't have are ignored. The user's own saved data is read by the same code, but single invalid entries are only left out.
+- Limits: 10 MB and 10,000 bookmarks. Only the latest 1000 versions per file are used, so that a bad file can't freeze the editor.
+- An export is checked with the import's code before it is written, as "Export and Delete" relies on it. If it is too large, the placement history is left out. Texts are never cut in the middle of a character such as an emoji, as the check would refuse them.
+- "Replace" deletes the placement histories of the replaced bookmarks too. The imported ones can have the same ids, and would be moved back to the old lines.
 - **Folder mapping:** the suggestion is the one under which most of up to 50 sampled files exist. It can point to a subfolder on either side. There is no question if the only open folder with the same name has more than half of them.
 - A bookmark counts as already present if its group has one on the same line with the same label. The owner decided against also recognising known ids (2026-12-30).
 - Files behind links that lead out of the folders are treated like missing ones, and their bookmarks become dormant. The preview doesn't tell the two apart, so that it reveals nothing.
@@ -150,7 +152,7 @@ Version 1 of the format, in the extension's private folder:
 
 An import can come from anyone, and saved data can be changed by any program of the user. A program that can do that can usually read the user's files already, so imports are the bigger risk.
 
-- **Paths** are relative. Absolute paths, `..`, drive letters and backslashes are rejected, and links are resolved before reading. On Windows, opening `\\server\share` can send the user's login hash to that server.
+- **Paths** are relative. Absolute paths, `..`, drive letters, backslashes and halves of characters (VS Code fails for those) are rejected, and links are resolved before reading. On Windows, opening `\\server\share` can send the user's login hash to that server.
 - **Git ids** are checked before use, as `--output=<file>` in their place makes `git diff` write to any file. A blob id can also name deleted secrets, so text from git is only compared, and never shown or saved.
 - **Git** can run other programs because of a repository's own settings, so it is used only in trusted workspaces, without external diff tools. It is found through the git extension only, as a search could find a `git.exe` in the project.
 - **Untrusted workspaces** can't change the settings `storeLineText` and `useGit`.
@@ -174,6 +176,7 @@ Entries marked "(owner)" were decided by the owner. Don't change them without as
 **Accepted** (owner)
 - Importing an export again after its bookmarks have moved adds them a second time, as only the same group, line and label count as already present.
 - A deleted bookmark can come back when an older copy of its line is pasted, as VS Code doesn't tell cutting from deleting.
+- After an outer folder was added, taking over the carry-over copy can add a bookmark a second time.
 - The tree view can show old line numbers for files that are not open, until the next check. This follows from having no file watcher.
 
 **Could be improved**

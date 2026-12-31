@@ -1,7 +1,7 @@
 import { ListData } from './bookmark_list';
 import {
-    Bookmark, cleanText, fileKey, FileVersion, Folder, Group, isSafeRelativePath, maxGroupNameLength, maxLabelLength,
-    maxPlacements, maxUnicodeMarkerLength, normalizeLineText, Placement, TrackedFile, vectorShapes
+    Bookmark, cleanText, fileKey, FileVersion, Folder, Group, isSafeRelativePath, isSameFile, maxGroupNameLength,
+    maxLabelLength, maxPlacements, maxUnicodeMarkerLength, normalizeLineText, Placement, shorten, TrackedFile, vectorShapes
 } from './model';
 
 export const formatVersion = 1;
@@ -26,6 +26,7 @@ export const maxImportBookmarks = 10000;
 export const tooLarge = 'it is larger than 10 MB';
 const maxImportFolderName = 100;
 const maxImportVersions = 1000; // of one file
+const maxImportVersionId = 1e9; // leaves room for the ids of later versions
 
 export function serializeBookmarks(data: ListData, options: SerializeOptions): string {
     return JSON.stringify(describeBookmarks(data, options));
@@ -37,11 +38,11 @@ export function serializeCombined(data: ListData, options: SerializeOptions): st
     return JSON.stringify(describeCombined(data, options));
 }
 
-// As serializeCombined, but without the locations of the folders.
+// As serializeCombined, but without the locations of the folders. Their names can be anything in a workspace file.
 export function serializeExport(data: ListData, options: SerializeOptions): string {
     return JSON.stringify({
         ...describeCombined(data, options),
-        folders: data.folders.map(({ id, name }) => ({ id, name })),
+        folders: data.folders.map(({ id, name }) => ({ id, name: cleanFolderName(name) })),
     });
 }
 
@@ -98,56 +99,57 @@ function describeFiles(files: ReadonlyArray<TrackedFile>, withContentId: boolean
 
 // Saved files can be changed by other programs, so everything in them is checked.
 export function parseBookmarks(text: string): ParseResult<ListData> {
-    return parse(text, bookmarkFormat, ['folders', 'groups', 'bookmarks'], readBookmarkLists);
+    return parse(
+        text, bookmarkFormat, ['folders', 'groups', 'bookmarks'], (lists, report) => readBookmarkLists(lists, report)
+    );
 }
 
 // Without placement histories, all bookmarks are still there.
 export function parseCombined(text: string): ParseResult<ListData> {
-    return parse(text, bookmarkFormat, ['folders', 'groups', 'bookmarks'], (lists, skip, content) => {
+    return parse(text, bookmarkFormat, ['folders', 'groups', 'bookmarks'], (lists, report, content) => {
         let files = Array.isArray(content.files) ? content.files : [];
         return {
-            ...readBookmarkLists(lists, skip),
-            trackedFiles: readList(files, value => readTrackedFile(value, () => { }), file => [fileKey(file)], () => { }),
+            ...readBookmarkLists(lists, report),
+            trackedFiles: readList('tracked file', files, readTrackedFile, file => [fileKey(file)], () => { }),
         };
     });
 }
 
-// Anyone can have made the file, so it is accepted only if everything in it is valid.
+// Accepts only what an export can contain. Otherwise the reason names the first problem, but nothing of the content,
+// so nothing needs to be checked later.
 export function parseImport(text: string): ParseResult<ListData> {
     if (Buffer.byteLength(text, 'utf8') > maxImportSize) {
         return { result: 'invalid', reason: tooLarge };
     }
-    let parsed = parse(text, bookmarkFormat, ['folders', 'groups', 'bookmarks'], (lists, skip, content): ListData => {
+    let reason: string | undefined;
+    let parsed = parse(text, bookmarkFormat, ['folders', 'groups', 'bookmarks'], (lists, _, content): ListData => {
+        let report = (problem: string) => { reason ??= problem; };
+        if (lists.bookmarks.length > maxImportBookmarks) {
+            report(`it has more than ${maxImportBookmarks} bookmarks`);
+        }
+        let { folders, groups, bookmarks } = readBookmarkLists(lists, report, importChecks);
+
         let { files = [] } = content;
         if (!Array.isArray(files)) {
-            skip();
+            report('the list of files is invalid');
             files = [];
         }
-        // the locations mean nothing here, and are missing in exports
-        let folders = lists.folders.map(folder => isObject(folder) ? { ...folder, uri: '' } : folder);
+        let byId = new Map(bookmarks.map(bookmark => [bookmark.id, bookmark]));
+        let trackedFiles = readList(
+            'tracked file', files as Array<unknown>, (value, report) => readTrackedFile(value, report, importChecks),
+            file => [fileKey(file)], report, file => file.placements.every(({ bookmark }) => {
+                let known = byId.get(bookmark);
+                return known !== undefined && isSameFile(known, file);
+            }) ? undefined : 'has a placement of an unknown bookmark'
+        );
         return {
-            ...readBookmarkLists({ ...lists, folders }, skip),
-            trackedFiles: readList(files as Array<unknown>, value => readTrackedFile(value, skip), file => [fileKey(file)], skip),
-        };
-    }, ({ bookmarks }) => bookmarks.length > maxImportBookmarks
-        ? `it has more than ${maxImportBookmarks} bookmarks` : undefined);
-    if (parsed.result !== 'ok') {
-        return parsed;
-    }
-    let { folders, groups, bookmarks, trackedFiles = [] } = parsed.data;
-    if (parsed.skipped > 0) {
-        return { result: 'invalid', reason: `it has invalid entries (${parsed.skipped})` };
-    }
-    return {
-        ...parsed,
-        data: {
             groups, bookmarks,
-            folders: folders.map(folder => ({
-                ...folder, name: cleanText(folder.name).trim().substring(0, maxImportFolderName) || 'folder'
-            })),
-            trackedFiles: trackedFiles.map(limitVersions),
-        },
-    };
+            // the locations and the present content mean nothing here, and are missing in exports
+            folders: folders.map(folder => ({ ...folder, uri: '' })),
+            trackedFiles: trackedFiles.map(file => limitVersions({ ...file, contentId: undefined })),
+        };
+    });
+    return reason === undefined ? parsed : { result: 'invalid', reason };
 }
 
 // The latest versions are at the end.
@@ -160,26 +162,34 @@ function limitVersions(file: TrackedFile): TrackedFile {
     return { ...file, versions, placements: file.placements.filter(({ version }) => ids.has(version)) };
 }
 
+function cleanFolderName(name: string): string {
+    return shorten(cleanText(name).trim(), maxImportFolderName).trimEnd() || 'folder';
+}
+
 function readBookmarkLists(
-    lists: { [name in 'folders' | 'groups' | 'bookmarks']: Array<unknown> }, skip: () => void
+    lists: { [name in 'folders' | 'groups' | 'bookmarks']: Array<unknown> }, report: Report, checks = savedChecks
 ): ListData {
-    let folders = readList(lists.folders, readFolder, folder => [folder.id], skip);
-    let groups = readList(lists.groups, readGroup, group => [group.id, 'name:' + group.name], skip);
+    let folders = readList('folder', lists.folders, value => readFields(value, checks.folder), ({ id }) => [id], report);
+    let groups = readList(
+        'group', lists.groups, value => readGroup(value, checks), ({ id, name }) => [id, 'name:' + name], report
+    );
     let folderIds = new Set(folders.map(folder => folder.id));
     let groupIds = new Set(groups.map(group => group.id));
-    let bookmarks = readList(lists.bookmarks, readBookmark, bookmark => [bookmark.id], skip).filter(bookmark => {
-        let isKnown = folderIds.has(bookmark.folder) && groupIds.has(bookmark.group);
-        if (!isKnown) {
-            skip();
+    let bookmarks = readList(
+        'bookmark', lists.bookmarks, value => readBookmark(value, checks), ({ id }) => [id], report,
+        ({ folder, group }) => {
+            if (!folderIds.has(folder)) {
+                return 'has an unknown folder';
+            }
+            return groupIds.has(group) ? undefined : 'has an unknown group';
         }
-        return isKnown;
-    });
+    );
     return { folders, groups, bookmarks };
 }
 
 export function parseTracking(text: string): ParseResult<ReadonlyArray<TrackedFile>> {
-    return parse(text, trackingFormat, ['files'], (lists, skip) =>
-        readList(lists.files, value => readTrackedFile(value, skip), file => [fileKey(file)], skip)
+    return parse(text, trackingFormat, ['files'], (lists, report) =>
+        readList('tracked file', lists.files, readTrackedFile, file => [fileKey(file)], report)
     );
 }
 
@@ -189,10 +199,69 @@ export function isGitId(id: unknown): id is string {
 
 type Fields = { readonly [key: string]: unknown };
 
+// Called with every problem, such as "bookmark 14 has an invalid path". Never contains anything from the file.
+type Report = (problem: string) => void;
+
+// One for each field, whether its value is valid.
+type Checks<T> = { readonly [name in keyof T]-?: (value: unknown) => boolean };
+
+interface EntryChecks {
+    readonly folder: Checks<Folder>;
+    readonly group: Checks<Group>;
+    readonly bookmark: Checks<Omit<Bookmark, 'presentLineText'>>;
+    readonly trackedFile: Checks<TrackedFile>;
+    readonly version: Checks<FileVersion>;
+    readonly placement: Checks<Placement>;
+}
+
+const savedChecks: EntryChecks = {
+    folder: { id: isId, name: isString, uri: isString },
+    group: {
+        id: isId,
+        name: value => isText(value, maxGroupNameLength) && !isBlank(value),
+        color: value => isString(value) && /^[0-9a-f]{8}$/.test(value),
+        shape: value => value === 'unicode' || vectorShapes.some(shape => shape === value),
+        unicodeMarker: () => true, // depends on the shape
+    },
+    bookmark: {
+        id: isId, group: isId, folder: isId, path: isPath, line: isCount, column: isCount,
+        label: value => value === undefined || isText(value, maxLabelLength),
+        lineText: value => value === undefined || isString(value),
+        state: value => value === 'placed' || value === 'dormant',
+        uncertain: value => value === undefined || typeof value === 'boolean',
+    },
+    trackedFile: {
+        folder: isId, path: isPath, contentId: value => value === undefined || isGitId(value),
+        versions: Array.isArray, placements: Array.isArray,
+    },
+    version: {
+        id: isCount, blob: isGitId, commit: value => value === undefined || isGitId(value), path: isPath,
+    },
+    placement: {
+        bookmark: isId, version: isCount,
+        line: value => value === null || isCount(value),
+        afterLine: value => value === undefined || value === -1 || isCount(value), // -1: there is no committed line above
+        offset: value => value === undefined || isCount(value) && value > 0,
+        confirmed: value => typeof value === 'boolean',
+    },
+};
+
+// Exports have only cleaned texts.
+const importChecks: EntryChecks = {
+    ...savedChecks,
+    folder: { ...savedChecks.folder, name: value => isString(value) && cleanFolderName(value) === value, uri: () => true },
+    bookmark: {
+        ...savedChecks.bookmark,
+        label: value => value === undefined || isText(value, maxLabelLength) && !isBlank(value),
+        lineText: value => value === undefined || isString(value) && normalizeLineText(value) === value,
+    },
+    trackedFile: { ...savedChecks.trackedFile, contentId: () => true },
+    version: { ...savedChecks.version, id: value => isCount(value) && value <= maxImportVersionId },
+};
+
 function parse<T, K extends string>(
     text: string, format: string, listNames: Array<K>,
-    read: (lists: { [name in K]: Array<unknown> }, skip: () => void, content: Fields) => T,
-    findProblem: (lists: { [name in K]: Array<unknown> }) => string | undefined = () => undefined
+    read: (lists: { [name in K]: Array<unknown> }, report: Report, content: Fields) => T
 ): ParseResult<T> {
     let content: unknown;
     try {
@@ -220,26 +289,29 @@ function parse<T, K extends string>(
         lists[name] = list;
     }
 
-    let problem = findProblem(lists);
-    if (problem !== undefined) {
-        return { result: 'invalid', reason: problem };
-    }
-
     let skipped = 0;
     let data = read(lists, () => { skipped++; }, content);
     return { result: 'ok', data, skipped };
 }
 
-// Leaves out invalid entries, and those that repeat a key of an earlier one.
-function readList<T>(
-    list: Array<unknown>, read: (value: Fields) => T | undefined, keys: (entry: T) => Array<string>, skip: () => void
+// Leaves out invalid entries, and those that repeat a key of an earlier one. Both functions that look at an entry
+// can return what is wrong with it.
+function readList<T extends object>(
+    name: string, list: Array<unknown>, read: (value: Fields, report: Report) => T | string,
+    keys: (entry: T) => Array<string>, report: Report, check: (entry: T) => string | undefined = () => undefined
 ): Array<T> {
     let seen = new Set<string>();
     let result = new Array<T>();
-    for (let value of list) {
-        let entry = isObject(value) ? read(value) : undefined;
-        if (entry === undefined || keys(entry).some(key => seen.has(key))) {
-            skip();
+    for (let [i, value] of list.entries()) {
+        let entry = isObject(value)
+            ? read(value, problem => report(`in ${name} ${i + 1}, ${problem}`)) : 'is not a valid entry';
+        if (typeof entry === 'string') {
+            report(`${name} ${i + 1} ${entry}`);
+            continue;
+        }
+        let problem = keys(entry).some(key => seen.has(key)) ? 'repeats an earlier one' : check(entry);
+        if (problem !== undefined) {
+            report(`${name} ${i + 1} ${problem}`);
             continue;
         }
         keys(entry).forEach(key => seen.add(key));
@@ -248,89 +320,81 @@ function readList<T>(
     return result;
 }
 
-function readFolder({ id, name, uri }: Fields): Folder | undefined {
-    return isId(id) && typeof name === 'string' && typeof uri === 'string' ? { id, name, uri } : undefined;
+// Everything that has no check is left out.
+function readFields<T>(fields: Fields, checks: Checks<T>): T | string {
+    let names = Object.keys(checks) as Array<keyof T & string>;
+    let invalid = names.find(name => !checks[name](fields[name]));
+    return invalid === undefined
+        ? Object.fromEntries(names.map(name => [name, fields[name]])) as T
+        : `has an invalid ${invalid.replace(/[A-Z]/g, letter => ' ' + letter.toLowerCase())}`;
 }
 
-function readGroup({ id, name, color, shape, unicodeMarker }: Fields): Group | undefined {
-    if (!isId(id) || !isText(name, maxGroupNameLength) || name.trim() === ''
-        || typeof color !== 'string' || !/^[0-9a-f]{8}$/.test(color)) {
-        return undefined;
+function readGroup(fields: Fields, checks: EntryChecks): Group | string {
+    let group = readFields(fields, checks.group);
+    if (typeof group === 'string') {
+        return group;
     }
-    if (shape === 'unicode') {
-        return isText(unicodeMarker, maxUnicodeMarkerLength) && unicodeMarker !== ''
-            ? { id, name, color, shape, unicodeMarker }
-            : undefined;
+    if (group.shape !== 'unicode') {
+        return { ...group, unicodeMarker: '' };
     }
-    let vectorShape = vectorShapes.find(known => known === shape);
-    return vectorShape === undefined ? undefined : { id, name, color, shape: vectorShape, unicodeMarker: '' };
+    return isText(group.unicodeMarker, maxUnicodeMarkerLength) && !isBlank(group.unicodeMarker)
+        ? group : 'has an invalid unicode marker';
 }
 
-function readBookmark(fields: Fields): Bookmark | undefined {
-    let { id, group, folder, path, line, column, label, lineText, state, uncertain } = fields;
-    if (!isId(id) || !isId(group) || !isId(folder) || !isPath(path) || !isCount(line) || !isCount(column)
-        || !(label === undefined || isText(label, maxLabelLength))
-        || !(lineText === undefined || typeof lineText === 'string')
-        || !(state === 'placed' || state === 'dormant')
-        || !(uncertain === undefined || typeof uncertain === 'boolean')) {
-        return undefined;
+function readBookmark(fields: Fields, checks: EntryChecks): Bookmark | string {
+    let bookmark = readFields(fields, checks.bookmark);
+    if (typeof bookmark === 'string') {
+        return bookmark;
     }
+    let { label, lineText, state, uncertain } = bookmark;
     return {
-        id, group, folder, path, line, column, state,
-        label: label === '' ? undefined : label,
+        ...bookmark,
+        label: label === undefined || isBlank(label) ? undefined : label,
         lineText: lineText === undefined ? undefined : normalizeLineText(lineText),
         uncertain: state === 'placed' && uncertain === true,
     };
 }
 
-function readTrackedFile({ folder, path, contentId, versions, placements }: Fields, skip: () => void): TrackedFile | undefined {
-    if (!isId(folder) || !isPath(path) || !(contentId === undefined || isGitId(contentId))
-        || !Array.isArray(versions) || !Array.isArray(placements)) {
-        return undefined;
+function readTrackedFile(fields: Fields, report: Report, checks = savedChecks): TrackedFile | string {
+    let file = readFields(fields, checks.trackedFile);
+    if (typeof file === 'string') {
+        return file;
     }
 
-    let validVersions = readList(versions, readVersion, version => [String(version.id)], skip);
-    let versionIds = new Set(validVersions.map(version => version.id));
+    let versions = readList(
+        'version', [...file.versions], value => readFields(value, checks.version), ({ id }) => [String(id)], report
+    );
+    let versionIds = new Set(versions.map(version => version.id));
     let counts = new Map<string, number>();
-    let validPlacements = readList(
-        placements, readPlacement, placement => [placement.bookmark + ' ' + placement.version], skip
-    ).filter(placement => {
-        let count = (counts.get(placement.bookmark) ?? 0) + 1;
-        if (count > maxPlacements || !versionIds.has(placement.version)) {
-            skip();
-            return false;
+    let placements = readList(
+        'placement', [...file.placements], value => readPlacement(value, checks),
+        ({ bookmark, version }) => [bookmark + ' ' + version], report,
+        ({ bookmark, version }) => {
+            let count = (counts.get(bookmark) ?? 0) + 1;
+            if (count > maxPlacements) {
+                return 'is one too many for its bookmark';
+            }
+            if (!versionIds.has(version)) {
+                return 'has an unknown version';
+            }
+            counts.set(bookmark, count);
+            return undefined;
         }
-        counts.set(placement.bookmark, count);
-        return true;
-    });
-    return { folder, path, contentId, versions: validVersions, placements: validPlacements };
+    );
+    return { ...file, versions, placements };
 }
 
-function readVersion({ id, blob, commit, path }: Fields): FileVersion | undefined {
-    return isCount(id) && isGitId(blob) && (commit === undefined || isGitId(commit)) && isPath(path)
-        ? { id, blob, commit, path }
-        : undefined;
-}
-
-function readPlacement({ bookmark, version, line, afterLine, offset, confirmed }: Fields): Placement | undefined {
-    if (!isId(bookmark) || !isCount(version) || typeof confirmed !== 'boolean') {
-        return undefined;
+function readPlacement(fields: Fields, checks: EntryChecks): Placement | string {
+    let placement = readFields(fields, checks.placement);
+    if (typeof placement === 'string') {
+        return placement;
     }
-    if (isCount(line)) {
-        return afterLine === undefined && offset === undefined
-            ? { bookmark, version, line, confirmed }
-            : undefined;
-    }
-    if (line !== null) {
-        return undefined;
-    }
+    let { bookmark, version, line, afterLine, offset, confirmed } = placement;
     if (afterLine === undefined && offset === undefined) {
         return { bookmark, version, line, confirmed };
     }
-    // -1: there is no committed line above
-    return (isCount(afterLine) || afterLine === -1) && isCount(offset) && offset > 0
-        ? { bookmark, version, line, afterLine, offset, confirmed }
-        : undefined;
+    // only a line that is absent can have both
+    return line === null && afterLine !== undefined && offset !== undefined ? placement : 'has an invalid line';
 }
 
 function isObject(value: unknown): value is Fields {
@@ -339,6 +403,14 @@ function isObject(value: unknown): value is Fields {
 
 function isId(value: unknown): value is string {
     return typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
+}
+
+function isString(value: unknown): value is string {
+    return typeof value === 'string';
+}
+
+function isBlank(text: string): boolean {
+    return text.trim() === '';
 }
 
 function isText(value: unknown, maxLength: number): value is string {

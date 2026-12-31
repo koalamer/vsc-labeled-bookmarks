@@ -53,16 +53,16 @@ export class Exporter {
         if (folders === undefined || folders.length === 0) {
             return;
         }
-        await this.save(new Set(groups.map(({ id }) => id)), folders);
+        await this.save(folders, new Set(groups.map(({ id }) => id)));
     }
 
     // For the bookmarks of a missing folder. Returns whether they are in a file now.
     public exportFolder(folder: Folder): Promise<boolean> {
-        let groups = this.list.getData().bookmarks.filter(bookmark => bookmark.folder === folder.id).map(({ group }) => group);
-        return this.save(new Set(groups), [folder]);
+        return this.save([folder]);
     }
 
-    private async save(groups: ReadonlySet<string>, folders: ReadonlyArray<Folder>): Promise<boolean> {
+    // Without groups given, all bookmarks of the folders are exported.
+    private async save(folders: ReadonlyArray<Folder>, groups?: ReadonlySet<string>): Promise<boolean> {
         // text that must not be saved doesn't belong in an export either
         let includeLineText = this.settings.values.storeLineText && await this.askAboutLineText();
         if (includeLineText === undefined) {
@@ -80,7 +80,11 @@ export class Exporter {
         }
 
         this.flush();
-        let data = selectBookmarks(this.list.getData(), groups, new Set(folders.map(({ id }) => id)));
+        let all = this.list.getData();
+        let folderIds = new Set(folders.map(({ id }) => id));
+        // chosen only now, as bookmarks can move to another group while a dialog is open
+        groups ??= new Set(all.bookmarks.filter(({ folder }) => folderIds.has(folder)).map(({ group }) => group));
+        let data = selectBookmarks(all, groups, folderIds);
         let text = makeExport(data, includeLineText && this.settings.values.storeLineText);
         if ('problem' in text) {
             void vscode.window.showErrorMessage(

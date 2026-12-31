@@ -301,7 +301,7 @@ export class Commands {
         list.change('user', () => {
             // unless this corrects a position that was lost, it is about another line from now on
             if (state === 'placed' && !uncertain) {
-                list.forgetPlacements(id);
+                list.forgetPlacements([id]);
             }
             list.setPosition(id, { ...place.file, line, column, lineText: text, state: 'placed', uncertain: false });
         });

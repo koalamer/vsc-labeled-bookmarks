@@ -1,6 +1,6 @@
 import { bookmarkKey, BookmarkList, ListData } from './bookmark_list';
 import { FolderMapping, mapPath } from './folder_mapping';
-import { Bookmark, fileKey, FileRef, Folder, freeGroupName, Group, TrackedFile } from './model';
+import { Bookmark, fileKey, FileRef, Folder, freeGroupName, Group, shorten, TrackedFile } from './model';
 
 export type ExistingGroups = 'merge' | 'skip' | 'replace' | 'rename';
 
@@ -126,6 +126,7 @@ export function runImport(list: BookmarkList, plan: ImportPlan, ignoreCase: bool
             if (group !== undefined) {
                 let ids = bookmarksOfGroup(list, group.id).map(({ id }) => id);
                 list.deleteBookmarks(ids);
+                list.forgetPlacements(ids); // imported bookmarks can get the same ids
                 list.setGroupIcon(group.id, { shape, color, unicodeMarker });
                 deleted += ids.length;
             }
@@ -164,11 +165,11 @@ export function filesOf(bookmarks: ReadonlyArray<Bookmark>): Array<FileRef> {
 
 // Such as "my-project-bookmarks-2026-12-30.json". The name can have characters that files can't.
 export function exportFileName(folders: ReadonlyArray<Folder>, workspaceName: string | undefined, date: Date): string {
-    let name = (folders.length === 1 ? folders[0].name : workspaceName ?? '')
+    let cleanName = (folders.length === 1 ? folders[0].name : workspaceName ?? '')
         .replace(/ \(Workspace\)$/, '')
-        .replace(/[\0-\x1f\x7f<>:"/\\|?*\s]+/g, '-')
-        .replace(/^[-.]+|[-.]+$/g, '')
-        .substring(0, 100);
+        .replace(/[\0-\x1f\x7f<>:"/\\|?*\s\p{Surrogate}]+/gu, '-')
+        .replace(/^[-.]+|[-.]+$/g, '');
+    let name = shorten(cleanName, 100);
     let twoDigits = (value: number) => String(value).padStart(2, '0');
     let day = [date.getFullYear(), twoDigits(date.getMonth() + 1), twoDigits(date.getDate())].join('-');
     return `${name === '' ? '' : name + '-'}bookmarks-${day}.json`;

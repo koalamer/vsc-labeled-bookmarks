@@ -2,7 +2,8 @@ import { randomBytes } from 'crypto';
 import { isSameLocation, OpenFolder, outermostFolders, relativePath } from './locations';
 import {
     Bookmark, cleanText, FileRef, fileKey, FileVersion, Folder, Group, GroupIcon, isSafeRelativePath,
-    isSameFile, maxGroupNameLength, maxLabelLength, maxUnicodeMarkerLength, normalizeColor, rebasePath, TrackedFile
+    isSameFile, maxGroupNameLength, maxLabelLength, maxUnicodeMarkerLength, normalizeColor, rebasePath, shorten,
+    TrackedFile
 } from './model';
 
 export interface ListData {
@@ -536,11 +537,13 @@ export class BookmarkList {
         }
     }
 
-    // For a bookmark that the user moved to another line, which has nothing to do with the earlier one.
-    public forgetPlacements(id: string) {
+    // For bookmarks that the user moved to another line or replaced, which have nothing to do with the earlier ones.
+    public forgetPlacements(ids: Iterable<string>) {
+        let forgotten = new Set(ids);
         for (let file of this.trackedFiles) {
-            if (file.placements.some(({ bookmark }) => bookmark === id)) {
-                this.setTrackedFile(withPlacements(file, file.placements.filter(({ bookmark }) => bookmark !== id)));
+            let placements = file.placements.filter(({ bookmark }) => !forgotten.has(bookmark));
+            if (placements.length < file.placements.length) {
+                this.setTrackedFile(withPlacements(file, placements));
             }
         }
     }
@@ -757,6 +760,6 @@ export function cleanIcon(icon: GroupIcon): GroupIcon {
 }
 
 export function cleanLabel(label: string | undefined): string | undefined {
-    let clean = cleanText(label ?? '').replace(/\s+/g, ' ').trim().substring(0, maxLabelLength);
+    let clean = shorten(cleanText(label ?? '').replace(/\s+/g, ' ').trim(), maxLabelLength);
     return clean === '' ? undefined : clean;
 }

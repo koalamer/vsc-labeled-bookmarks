@@ -3,7 +3,10 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { BookmarkList } from '../../core/bookmark_list';
+import { parseImport, serializeExport } from '../../core/data_format';
 import { FoundLine } from '../../core/file_diff';
+import { planImport, runImport } from '../../core/import_export';
 import { splitLines } from '../../core/line_edits';
 import { normalizeLineText, TrackedFile } from '../../core/model';
 import { recordPlacements } from '../../core/placement_history';
@@ -266,6 +269,34 @@ suite('Git', function () {
         run.before = () => controller.abort();
         // the direct comparison is known by now, but it is not the one to use
         assert.strictEqual(await place(), undefined);
+    });
+
+    test('an import that replaces a moved bookmark puts it back, and the next check leaves it there', async () => {
+        repository.commit(text(lines));
+        await repository.bookmark('L3');
+        let icon = { name: 'default', shape: 'bookmark', color: '00ddddff', unicodeMarker: '' } as const;
+        let list = new BookmarkList({
+            folders: [{ id: 'f', name: 'one', uri: 'file:///one' }], groups: [{ id: 'g', ...icon }], trackedFiles: [repository.tracked],
+            bookmarks: [{
+                id: 'b', group: 'g', folder: 'f', path: name, line: 3, column: 0, lineText: 'L3', state: 'placed', uncertain: false
+            }],
+        }, icon);
+        let exported = parseImport(serializeExport(list.getData(), { includeLineText: true, savedAt: new Date() }));
+        assert.ok(exported.result === 'ok');
+
+        list.forgetPlacements(['b']);
+        list.setPosition('b', { line: 12, lineText: 'L12' });
+        repository.tracked = list.getTrackedFile(repository.tracked) ?? assert.fail();
+        await repository.bookmark('L12');
+        list.setTrackedFile(repository.tracked);
+
+        runImport(list, planImport(exported.data, {
+            groups: new Set(['g']), mappings: new Map([['f', { from: '', to: { folder: 'f', path: '' } }]]), existingGroups: 'replace'
+        }, list), false);
+        let [{ id, line, lineText }] = list.bookmarks;
+        assert.strictEqual(line, 3);
+        let place = await (await repository.open())?.place(list.getTrackedFile(repository.tracked) ?? assert.fail(), id, lineText);
+        assert.deepStrictEqual(place, { line: 3, uncertain: false });
     });
 
     test('line endings changed by git', async () => {

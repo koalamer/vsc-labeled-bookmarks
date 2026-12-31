@@ -1,6 +1,7 @@
 import { cleanIcon, cleanLabel, ListData, newId } from './bookmark_list';
 import {
-    Bookmark, cleanText, FileRef, Folder, freeGroupName, Group, GroupIcon, maxGroupNameLength, normalizeLineText, vectorShapes
+    Bookmark, cleanText, FileRef, Folder, freeGroupName, Group, GroupIcon, maxGroupNameLength, normalizeLineText, shorten,
+    vectorShapes
 } from './model';
 
 // What version 1.x saved, unchecked.
@@ -27,7 +28,7 @@ export function convertOldData(
     let groups = new Map<string, Group>(); // by old name
     // names were not checked for control characters before
     let newName = (oldName: string) => freeGroupName(
-        cleanText(oldName).trim().substring(0, maxGroupNameLength) || defaultGroup.name,
+        shorten(cleanText(oldName).trim(), maxGroupNameLength) || defaultGroup.name,
         name => [...groups.values()].some(group => group.name === name)
     );
     let ensureGroup = (oldName: string, icon: GroupIcon): Group => {

@@ -7,7 +7,7 @@ import {
 import {
     ExistingGroups, exportFileName, ImportChoices, makeDormant, planImport, previewImport, runImport, selectBookmarks
 } from '../../core/import_export';
-import { FileRef } from '../../core/model';
+import { fileKey, FileRef, maxLabelLength, normalizeLineText } from '../../core/model';
 import { add, firstGroup, icon, makeList, state } from './helpers';
 
 const options = { includeLineText: true, savedAt: new Date('2026-12-30T16:00:00Z') };
@@ -72,24 +72,75 @@ suite('import and export', () => {
             assert.deepStrictEqual(trackedFiles, [{ ...list.trackedFiles[0], contentId: undefined }]);
         });
 
-        test('a single invalid entry is enough to reject it', () => {
+        test('the first invalid entry is enough to reject it, and is named without its content', () => {
             let valid = JSON.parse(serializeExport(source().getData(), options));
-            let changes: Array<(content: any) => void> = [
-                content => { content.bookmarks[0].path = '../x'; },
-                content => { content.bookmarks[0].path = '\\\\server\\x'; },
-                content => { content.bookmarks[0].group = 'unknown'; },
-                content => { content.groups[0].color = '"/><script>'; },
-                content => { content.files[0].versions[0].blob = '--output=x'; },
-                content => { content.files[0].placements[0].line = -1; },
-                content => { content.files = {}; },
-                content => { content.folders.push(null); },
+            let changes: Array<[reason: string, change: (content: any) => void]> = [
+                ['bookmark 1 has an invalid path', ({ bookmarks }) => { bookmarks[0].path = '../x'; }],
+                ['bookmark 2 has an invalid path', ({ bookmarks }) => { bookmarks[1].path = '\\\\server\\x'; }],
+                ['bookmark 2 has an invalid path', ({ bookmarks }) => { bookmarks[1].path = 'a\ud800'; bookmarks[2].line = -1; }],
+                ['bookmark 1 has an unknown group', ({ bookmarks }) => { bookmarks[0].group = 'unknown'; }],
+                ['bookmark 1 has an unknown folder', ({ bookmarks }) => { bookmarks[0].folder = 'unknown'; }],
+                ['bookmark 3 repeats an earlier one', ({ bookmarks }) => { bookmarks[2].id = bookmarks[0].id; }],
+                ['bookmark 3 has an invalid label', ({ bookmarks }) => { bookmarks[2].label = '  '; }],
+                ['bookmark 3 has an invalid label', ({ bookmarks }) => { bookmarks[2].label = 'a\udc00b'; }],
+                ['bookmark 3 has an invalid line text', ({ bookmarks }) => { bookmarks[2].lineText = 'a\ud800'; }],
+                ['bookmark 3 has an invalid line text', ({ bookmarks }) => { bookmarks[2].lineText = 'x'.repeat(201); }],
+                ['bookmark 4 is not a valid entry', ({ bookmarks }) => { bookmarks.push([]); }],
+                ['group 1 has an invalid color', ({ groups }) => { groups[0].color = '"/><script>'; }],
+                ['group 2 has an invalid name', ({ groups }) => { groups[1].name = 'a\ud800'; }],
+                ['group 2 has an invalid unicode marker', ({ groups }) => {
+                    Object.assign(groups[1], { shape: 'unicode', unicodeMarker: '\ud83d' });
+                }],
+                ['folder 3 is not a valid entry', ({ folders }) => { folders.push(null); }],
+                ['folder 1 has an invalid name', ({ folders }) => { folders[0].name = 'a\ud800'; }],
+                ['in tracked file 1, version 2 has an invalid blob', ({ files }) => { files[0].versions[1].blob = '--output=x'; }],
+                ['in tracked file 1, version 2 has an invalid id', ({ files }) => { files[0].versions[1].id = 0x7fffffff; }],
+                ['in tracked file 1, version 2 has an invalid path', ({ files }) => { files[0].versions[1].path = 'a\ud800'; }],
+                ['in tracked file 1, placement 1 has an invalid line', ({ files }) => { files[0].placements[0].line = -1; }],
+                ['in tracked file 1, placement 2 has an invalid line', ({ files }) => { files[0].placements[1].offset = 1; }],
+                ['in tracked file 1, placement 1 has an unknown version', ({ files }) => { files[0].placements[0].version = 9; }],
+                ['tracked file 1 has a placement of an unknown bookmark', ({ files }) => { files[0].placements[0].bookmark = 'x'; }],
+                ['the list of files is invalid', content => { content.files = {}; }],
+                ['the list of groups is missing', content => { delete content.groups; }],
             ];
-            for (let change of changes) {
+            for (let [reason, change] of changes) {
                 let content = structuredClone(valid);
                 change(content);
-                assert.strictEqual(parseImport(JSON.stringify(content)).result, 'invalid', String(change));
+                assert.deepStrictEqual(parseImport(JSON.stringify(content)), { result: 'invalid', reason }, String(change));
             }
             assert.strictEqual(parseImport(JSON.stringify({ ...valid, version: 2 })).result, 'newer');
+        });
+
+        // Characters of two halves are cut at every length limit.
+        test('every export can be imported again, whatever is in it', () => {
+            let cut = 'x' + '\u{1f680}'.repeat(maxLabelLength);
+            let broken = 'a\ud800b\udc00';
+            let list = makeList();
+            list.setOpenFolders([
+                { id: 'f1', name: cut, uri: 'file:///one' }, { id: 'f2', name: broken + '\n' + ' '.repeat(200) + 'x', uri: 'file:///two' },
+                { id: 'f3', name: ' ', uri: 'file:///three' },
+            ]);
+            list.addGroup('marker', { shape: 'unicode', color: '#F00', unicodeMarker: cut });
+            list.addGroup('broken marker', { shape: 'unicode', color: '#F00', unicodeMarker: broken });
+            list.addGroup('no marker', { shape: 'unicode', color: '#F00', unicodeMarker: '\ud800' });
+            let taken = list.addGroup('\u{1f680}'.repeat(20), icon);
+            for (let [i, text] of [cut, broken, '', ' ', '\n', 'x '.repeat(maxLabelLength), undefined].entries()) {
+                add(list, i, { label: text, lineText: text === undefined ? undefined : normalizeLineText(text), group: taken.id });
+            }
+            list.setPosition(add(list, 20, { folder: 'f3' }).id, { uncertain: true, presentLineText: 'x' });
+            list.setPosition(add(list, 21).id, { state: 'dormant' });
+
+            let { bookmarks, groups, folders } = exportOf(list);
+            assert.deepStrictEqual(bookmarks.map(({ lineText, label }) => [lineText, label]),
+                list.getData().bookmarks.map(({ lineText, label }) => [lineText, label]));
+            assert.deepStrictEqual(groups, list.groups);
+            assert.deepStrictEqual(folders.map(({ name }) => name.length), [99, 3, 6]);
+
+            // the groups get new names, which are cut too
+            let target = makeList();
+            target.addGroup(taken.name, icon);
+            run(target, exportOf(list), { existingGroups: 'rename' });
+            assert.strictEqual(exportOf(target).groups.length, target.groups.length);
         });
 
         test('limits', () => {
@@ -98,7 +149,9 @@ suite('import and export', () => {
                 ...valid, files: [], bookmarks: Array.from({ length: count }, (_, i) => ({ ...valid.bookmarks[0], id: 'b' + i }))
             });
             assert.strictEqual(parseImport(bookmarks(maxImportBookmarks)).result, 'ok');
-            assert.strictEqual(parseImport(bookmarks(maxImportBookmarks + 1)).result, 'invalid');
+            assert.deepStrictEqual(
+                parseImport(bookmarks(maxImportBookmarks + 1)), { result: 'invalid', reason: 'it has more than 10000 bookmarks' }
+            );
             assert.strictEqual(parseImport(JSON.stringify(valid) + ' '.repeat(maxImportSize)).result, 'invalid');
 
             let versions = Array.from({ length: 1500 }, (_, id) => ({ ...valid.files[0].versions[0], id }));
@@ -130,6 +183,9 @@ suite('import and export', () => {
             assert.strictEqual(exportFileName([folder('../a:b')], 'x', date), 'a-b-bookmarks-2026-01-05.json');
             assert.strictEqual(exportFileName([folder('a'), folder('b')], 'both (Workspace)', date), 'both-bookmarks-2026-01-05.json');
             assert.strictEqual(exportFileName([], undefined, date), 'bookmarks-2026-01-05.json');
+            assert.strictEqual(
+                exportFileName([folder('x' + '\u{1f680}'.repeat(60))], 'x', date), `x${'\u{1f680}'.repeat(49)}-bookmarks-2026-01-05.json`
+            );
         });
     });
 
@@ -171,6 +227,26 @@ suite('import and export', () => {
             assert.deepStrictEqual(result, { ...nothing, added: 3, deleted: 2 });
             assert.strictEqual(state(list), '1:1 2:2');
             assert.strictEqual(color, icon.color);
+        });
+
+        test('replace: the imported bookmarks don\'t get the history of the deleted ones', () => {
+            let list = source();
+            let exported = exportOf(list);
+            let before = list.trackedFiles[0];
+            let moved = 'c'.repeat(40);
+            list.setTrackedFile({
+                ...before, versions: [...before.versions, { id: 3, blob: moved, commit: moved, path: before.path }],
+                placements: [{ ...before.placements[0], version: 3, line: 12 }, before.placements[1]],
+            });
+            let forgotten = new Set<string>();
+            list.onDidChange(change => change.forgotten.forEach(key => forgotten.add(key)));
+            run(list, exported, { existingGroups: 'replace' });
+            let [{ versions, placements, contentId }] = list.trackedFiles;
+            assert.deepStrictEqual(placements.map(({ version, line }) => [versions.find(({ id }) => id === version)?.blob, line]), [
+                [blob, 1], ['b'.repeat(40), 7]
+            ]);
+            assert.strictEqual(contentId, undefined);
+            assert.ok(forgotten.has(fileKey(before)));
         });
 
         test('rename', () => {

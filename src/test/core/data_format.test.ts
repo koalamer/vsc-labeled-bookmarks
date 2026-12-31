@@ -89,9 +89,9 @@ suite('data format', () => {
 
     test('invalid entries are left out and counted', () => {
         let badValues: Array<[string, unknown]> = [
-            ['path', '../x'], ['path', '//server/share'], ['path', 'C:\\x'], ['line', -1], ['line', 1.5], ['line', '1'],
+            ['path', '../x'], ['path', '//server/share'], ['path', 'C:\\x'], ['path', 'a\ud800.ts'], ['line', -1], ['line', 1.5], ['line', '1'],
             ['column', null], ['group', 'unknown'], ['folder', 'unknown'], ['state', 'lost'], ['label', 5],
-            ['label', 'a\nb'], ['id', '<x>'], ['uncertain', 'yes'],
+            ['label', 'a\nb'], ['label', 'a\ud800'], ['id', '<x>'], ['uncertain', 'yes'],
         ];
         for (let [key, value] of badValues) {
             assert.deepStrictEqual(
@@ -107,6 +107,12 @@ suite('data format', () => {
             assert.deepStrictEqual(
                 parseChanged(content => { content.groups[1][key] = value; }),
                 { bookmarks: 2, groups: 1, skipped: 1 }, `${key}: ${value}`
+            );
+        }
+        // these can be put right
+        for (let [key, value] of [['label', '  '], ['lineText', 'a\ud800'], ['lineText', ' x ']]) {
+            assert.deepStrictEqual(
+                parseChanged(content => { content.bookmarks[0][key] = value; }), { bookmarks: 2, groups: 2, skipped: 0 }, key
             );
         }
         assert.deepStrictEqual(parseChanged(content => { content.bookmarks.push(null, 'x', []); }).skipped, 3);

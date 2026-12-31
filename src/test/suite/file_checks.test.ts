@@ -320,7 +320,7 @@ suite('Files changed by other programs', function () {
 		await untilRecorded();
 		let [first] = list.bookmarks;
 		list.change('user', () => {
-			list.forgetPlacements(first.id);
+			list.forgetPlacements([first.id]);
 			list.setPosition(first.id, { line: 5, lineText: 'L5' });
 		});
 		await untilRecorded();
@@ -393,7 +393,7 @@ suite('Files changed by other programs', function () {
 		add(25);
 		let { id } = list.bookmarks[0];
 		list.change('user', () => {
-			list.forgetPlacements(id);
+			list.forgetPlacements([id]);
 			list.setPosition(id, { line: 5, lineText: 'L5' });
 		});
 		gate.open();

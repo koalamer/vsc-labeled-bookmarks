@@ -69,6 +69,13 @@ export class Importer {
 
     private async confirmAndRun(plan: ImportPlan) {
         let { list } = this;
+        let { folders, bookmarks } = plan.data;
+        let needed = new Set([...folders.map(({ id }) => id), ...bookmarks.map(({ folder }) => folder)]);
+        let isClosed = () => [...needed].some(folder => !list.folders.some(({ id }) => id === folder));
+        if (isClosed()) {
+            showFolderClosed();
+            return;
+        }
         this.flush();
         let preview = previewImport(list, plan, ignoreCase);
         if (preview.added === 0 && preview.newGroups === 0 && plan.replacedGroups.length === 0) {
@@ -79,9 +86,8 @@ export class Importer {
         if (!await confirm(`Import ${countText(preview.added, 'bookmark')}?`, 'Import', details || undefined)) {
             return;
         }
-        let isOpen = plan.data.folders.every(({ id }) => list.folders.some(folder => folder.id === id));
-        if (!isOpen) {
-            void vscode.window.showWarningMessage('A folder was closed in the meantime. Nothing was imported.');
+        if (isClosed()) {
+            showFolderClosed();
             return;
         }
         this.flush();
@@ -140,6 +146,10 @@ export class Importer {
             let own = bookmarks.filter(bookmark => bookmark.folder === folder.id && groups.has(bookmark.group));
             if (own.length === 0) {
                 continue;
+            }
+            if (this.list.folders.length === 0) {
+                showFolderClosed();
+                return undefined;
             }
             // files of dormant bookmarks may be gone, so they say less
             let placed = own.filter(({ state }) => state === 'placed');
@@ -253,20 +263,30 @@ function describe({ alreadyPresent, dormant, leftOut, deleted }: ImportResult): 
     ];
 }
 
+function showFolderClosed() {
+    void vscode.window.showWarningMessage('A folder was closed in the meantime. Nothing was imported.');
+}
+
 // Shows a message if the file can't be used.
 async function readExport(source: vscode.Uri): Promise<ListData | undefined> {
     let refuse = (reason: string) => {
         void vscode.window.showErrorMessage(`The file can't be imported: ${reason}. Nothing was changed.`);
         return undefined;
     };
-    let text: string;
+    let bytes: Uint8Array;
     try {
         if ((await vscode.workspace.fs.stat(source)).size > maxImportSize) {
             return refuse(tooLarge);
         }
-        text = new TextDecoder('utf-8', { fatal: true }).decode(await vscode.workspace.fs.readFile(source));
+        bytes = await vscode.workspace.fs.readFile(source);
     } catch {
         return refuse('it could not be read');
+    }
+    let text: string;
+    try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+        return refuse('it has invalid characters');
     }
     let parsed = parseImport(text);
     if (parsed.result === 'newer') {

@@ -195,7 +195,7 @@ suite('Export and import', function () {
 		fs.writeFileSync(file, exportFile('other', ['src/a [1].txt', '../x']));
 		answers = [chooseFile];
 		await target.importer.importBookmarks();
-		assert.deepStrictEqual(messages.splice(0), ['The file can\'t be imported: it has invalid entries (1). Nothing was changed.']);
+		assert.deepStrictEqual(messages.splice(0), ['The file can\'t be imported: bookmark 2 has an invalid path. Nothing was changed.']);
 
 		fs.writeFileSync(file, exportFile('other', [path.basename(directory) + '/src/a [1].txt']));
 		answers = [chooseFile, pick('Replace'), () => 'Replace', () => undefined];
@@ -205,6 +205,41 @@ suite('Export and import', function () {
 		answers = [chooseFile, pick('Replace'), () => undefined];
 		await target.importer.importBookmarks();
 		assert.strictEqual(JSON.stringify(target.list.getData()), before);
+	});
+
+	test('a file that is not valid UTF-8 is refused', async () => {
+		let [start, end] = exportFile('other', ['src/#']).split('#');
+		fs.writeFileSync(file, Buffer.concat([Buffer.from(start), Buffer.from([0xff]), Buffer.from(end)]));
+		let target = open();
+		answers = [chooseFile];
+		await target.importer.importBookmarks();
+		assert.deepStrictEqual(messages, ['The file can\'t be imported: it has invalid characters. Nothing was changed.']);
+	});
+
+	test('a folder that is closed while a popup is open', async () => {
+		fs.writeFileSync(file, exportFile('other', [path.basename(directory) + '/src/a [1].txt']));
+		let closed = 'A folder was closed in the meantime. Nothing was imported.';
+		let closing = (target: ReturnType<typeof open>, names: Array<string>, answer: (items: Array<any>) => unknown) =>
+			(items: Array<any>) => {
+				target.list.updateFolders(target.list.folders.filter(({ name }) => !names.includes(name)), false);
+				return answer(items);
+			};
+		let first = open();
+		answers = [chooseFile, closing(first, ['other'], pick('Merge'))];
+		await first.importer.importBookmarks();
+		assert.deepStrictEqual(messages.splice(0), [closed]);
+		assert.strictEqual(first.list.bookmarks.length, 0);
+
+		let second = open();
+		answers = [closing(second, second.list.folders.map(({ name }) => name), chooseFile)];
+		await second.importer.importBookmarks();
+		assert.deepStrictEqual(messages.splice(0), [closed]);
+
+		let third = open();
+		answers = [chooseFile, pick('Merge'), closing(third, ['other'], () => 'Import')];
+		await third.importer.importBookmarks();
+		assert.strictEqual(messages[1], closed);
+		assert.strictEqual(third.list.bookmarks.length, 0);
 	});
 
 	test('the confirmation shows the new names of renamed groups', async () => {
@@ -225,7 +260,12 @@ suite('Export and import', function () {
 		answers = [pick('With line text'), () => vscode.Uri.file(path.join(file, 'x', 'y.json'))];
 		fs.writeFileSync(file, '');
 		assert.strictEqual(await source.exporter.exportFolder(folder), false);
-		answers = [pick('Without line text'), saveFile];
+		let added = source.list.addGroup('added', icon);
+		answers = [pick('Without line text'), () => {
+			// everything in the folder is deleted afterwards, so it has to be in the file
+			source.list.moveToGroup(source.list.bookmarks.map(({ id }) => id), added.id);
+			return saveFile();
+		}];
 		assert.strictEqual(await source.exporter.exportFolder(folder), true);
 		let parsed = parseImport(fs.readFileSync(file, 'utf8'));
 		assert.ok(parsed.result === 'ok');

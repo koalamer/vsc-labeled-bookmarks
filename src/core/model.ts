@@ -80,13 +80,19 @@ export function freeGroupName(base: string, isTaken: (name: string) => boolean):
     let name = base;
     for (let i = 2; isTaken(name); i++) {
         let ending = ` (${i})`;
-        name = base.substring(0, maxGroupNameLength - ending.length) + ending;
+        name = shorten(base, maxGroupNameLength - ending.length) + ending;
     }
     return name;
 }
 
+// Cuts a text without leaving half a character at the end. Emoji and other rare characters have two halves.
+export function shorten(text: string, maxLength: number): string {
+    return text.substring(0, maxLength).replace(/[\ud800-\udbff]$/, '');
+}
+
+// Single halves of characters, which some files have, become the usual replacement character.
 export function normalizeLineText(text: string): string {
-    return text.trim().substring(0, maxLineTextLength).trimEnd();
+    return shorten(text.trim(), maxLineTextLength).trimEnd().replace(/\p{Surrogate}/gu, '\ufffd');
 }
 
 // The text of the line a bookmark is on now, as last seen. Undefined if not known.
@@ -107,7 +113,7 @@ export function normalizeColor(color: string): string {
 export function isSafeRelativePath(path: string): boolean {
     return path.length > 0
         && path.length <= 4096
-        && !/[\\\0]/.test(path)
+        && !/[\\\0\p{Surrogate}]/u.test(path) // VS Code fails for a path with half a character
         && !/^[a-z]:/i.test(path)
         && path.split('/').every(part => part !== '' && part !== '.' && part !== '..');
 }
@@ -126,7 +132,7 @@ export function isSameFile(a: FileRef, b: FileRef): boolean {
     return a.folder === b.folder && a.path === b.path;
 }
 
-// Names and labels are single lines without control characters.
+// Names and labels are single lines without control characters and halves of characters.
 export function cleanText(text: string): string {
-    return text.replace(/[\0-\x1f\x7f\u2028\u2029]/g, ' ');
+    return text.replace(/[\0-\x1f\x7f\u2028\u2029\p{Surrogate}]/gu, ' ');
 }
