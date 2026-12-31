@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { BookmarkList, ListChange } from '../../core/bookmark_list';
+import { BookmarkList, checkMarker, cleanIcon, ListChange } from '../../core/bookmark_list';
 import { add, file, firstGroup, icon, makeList, otherFile, state } from './helpers';
 
 suite('bookmark list', () => {
@@ -104,6 +104,20 @@ suite('bookmark list', () => {
         let tracked = list.getTrackedFile(file);
         assert.deepStrictEqual(tracked?.placements.map(placement => placement.bookmark), [b.id]);
         assert.deepStrictEqual(tracked?.versions.map(({ id }) => id), [2]);
+    });
+
+    test('single characters as icons', () => {
+        for (let marker of ['x', '名', 'e\u0301', '❤️', '1️⃣', '👍🏽', '🇭🇺', '👨‍👩‍👧‍👦', '🏴󠁧󠁢󠁥󠁮󠁧󠁿']) {
+            assert.strictEqual(checkMarker(` ${marker}\n`), undefined, marker);
+            assert.strictEqual(cleanIcon({ ...icon, shape: 'unicode', unicodeMarker: ` ${marker}\n` }).unicodeMarker, marker);
+        }
+        for (let text of ['', ' ', '\n', '\ud83d', '\u200b', '\ufe0f']) {
+            assert.strictEqual(checkMarker(text), 'empty', JSON.stringify(text));
+        }
+        for (let text of ['ab', '👀🐞', '🇭🇺🇭🇺', 'a b']) {
+            assert.strictEqual(checkMarker(text), 'several', text);
+        }
+        assert.strictEqual(checkMarker('👨🏽‍👩🏽‍👧🏽‍👦🏽'), 'too long');
     });
 
     test('paths outside the folder are refused', () => {

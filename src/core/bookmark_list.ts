@@ -763,6 +763,18 @@ export function cleanIcon(icon: GroupIcon): GroupIcon {
     };
 }
 
+// What keeps a text from being used as a single character for an icon. Many emoji are made of several code points.
+export function checkMarker(text: string): 'empty' | 'several' | 'too long' | undefined {
+    let clean = cleanText(text).trim();
+    if (!/[^\s\p{Default_Ignorable_Code_Point}]/u.test(clean)) {
+        return 'empty';
+    }
+    if ([...new Intl.Segmenter().segment(clean)].length > 1) {
+        return 'several';
+    }
+    return clean.length > maxUnicodeMarkerLength ? 'too long' : undefined;
+}
+
 export function cleanLabel(label: string | undefined): string | undefined {
     let clean = shorten(cleanText(label ?? '').replace(/\s+/g, ' ').trim(), maxLabelLength);
     return clean === '' ? undefined : clean;

@@ -293,6 +293,56 @@ suite('Commands', function () {
 		assert.match(messages[0], /line was removed from .*b\.txt/);
 	});
 
+	suite('another character as the icon', () => {
+		let box: vscode.InputBoxOptions | undefined;
+
+		// Chooses "Other character…" and types the text, which is only accepted if the box has no objection.
+		async function choose(text: string | undefined, meanwhile = () => { }): Promise<unknown> {
+			let problem: unknown;
+			box = undefined;
+			window.showQuickPick = async items => items.find(({ label }: vscode.QuickPickItem) => label === 'Other character…');
+			window.showInputBox = async options => {
+				box = options;
+				meanwhile();
+				problem = text === undefined ? undefined : await box?.validateInput?.(text);
+				return problem === undefined ? text : undefined;
+			};
+			await run('setGroupIconShape');
+			return problem;
+		}
+
+		function shape(): string {
+			return `${list.activeGroup.shape} ${list.activeGroup.unicodeMarker}`;
+		}
+
+		test('is used as it was typed, and offered the next time', async () => {
+			for (let [text, marker] of [['é', 'é'], [' 👍🏽 ', '👍🏽'], ['🇭🇺', '🇭🇺'], ['👩‍💻', '👩‍💻'], ['🏴󠁧󠁢󠁥󠁮󠁧󠁿', '🏴󠁧󠁢󠁥󠁮󠁧󠁿']]) {
+				let before = list.activeGroup.unicodeMarker;
+				assert.strictEqual(await choose(text), undefined);
+				assert.strictEqual(shape(), 'unicode ' + marker);
+				assert.strictEqual(list.activeGroup.color, icon.color);
+				assert.strictEqual(box?.value, before);
+			}
+		});
+
+		test('nothing changes if the box is closed or the text can\'t be used', async () => {
+			await choose(undefined);
+			assert.ok(box !== undefined);
+			for (let [text, problem] of [[' ', /can be seen/], ['ab', /only one character/], ['👨🏽‍👩🏽‍👧🏽‍👦🏽', /too long/]] as const) {
+				assert.match(String(await choose(text)), problem);
+			}
+			assert.strictEqual(shape(), 'bookmark ');
+		});
+
+		test('the group is deleted while the box is open', async () => {
+			list.setActiveGroup(list.addGroup('other', icon).id);
+			await choose('🦊', () => list.deleteGroup(list.activeGroup.id, { name: 'default', ...icon }));
+			assert.ok(box !== undefined);
+			assert.strictEqual(list.groups.length, 1);
+			assert.strictEqual(shape(), 'bookmark ');
+		});
+	});
+
 	suite('names that look like links', () => {
 		// what VS Code turns into a link
 		let isLink = (text: string) => /\[([^\]]+)\]\(((?:https?:\/\/|command:|file:)[^)\s]+)(?: (["'])(.+?)(\3))?\)/i.test(text);

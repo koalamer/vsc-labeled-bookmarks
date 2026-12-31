@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { BookmarkList } from '../core/bookmark_list';
+import { BookmarkList, checkMarker } from '../core/bookmark_list';
 import { Bookmark, Folder, getPresentLineText, Group, GroupIcon, vectorShapes } from '../core/model';
 import { Navigator } from './navigator';
 import { bookmarkIconUri, countText, escapeIcons, folderName, iconUri, pathText, sortedGroups } from './presentation';
@@ -76,21 +76,41 @@ export class Pickers {
 
     public async pickShape(group: Group, settings: SettingValues): Promise<Partial<GroupIcon> | undefined> {
         type Icon = Pick<GroupIcon, 'shape' | 'unicodeMarker'>;
-        let item = (label: string, value: Icon): Item<Icon> => ({
+        let item = (label: string, value: Icon): Item<Icon | 'other'> => ({
             label: escapeIcons(label),
             description: value.shape === group.shape && value.unicodeMarker === group.unicodeMarker ? 'current' : undefined,
             iconPath: iconUri({ ...group, ...value }),
             value,
         });
-        let separator = (label: string): Item<Icon> => ({
+        let separator = (label: string): Item<Icon | 'other'> => ({
             label, kind: vscode.QuickPickItemKind.Separator, value: group
         });
-        return (await vscode.window.showQuickPick([
+        let picked = (await vscode.window.showQuickPick([
             separator('vector'),
             ...vectorShapes.map(shape => item(shape, { shape, unicodeMarker: '' })),
             separator('unicode'),
             ...settings.unicodeMarkers.map(({ name, value }) => item(name, { shape: 'unicode', unicodeMarker: value })),
+            { label: 'Other character…', value: 'other' as const },
         ], { placeHolder: `select the icon shape of group "${group.name}"` }))?.value;
+        return picked === 'other' ? this.askMarker(group) : picked;
+    }
+
+    private async askMarker({ unicodeMarker }: Group): Promise<Partial<GroupIcon> | undefined> {
+        let input = await vscode.window.showInputBox({
+            placeHolder: 'character',
+            prompt: 'Enter a character for the icon, such as an emoji',
+            value: checkMarker(unicodeMarker) === undefined ? unicodeMarker : '',
+            ignoreFocusOut: true, // the character may be copied from elsewhere
+            validateInput: value => {
+                switch (checkMarker(value)) {
+                    case 'empty': return 'Enter a character that can be seen.';
+                    case 'several': return 'Enter only one character.';
+                    case 'too long': return 'This character is too long to be used as an icon.';
+                    default: return undefined;
+                }
+            },
+        });
+        return input === undefined ? undefined : { shape: 'unicode', unicodeMarker: input };
     }
 
     public async pickColor(group: Group, settings: SettingValues): Promise<string | undefined> {

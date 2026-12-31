@@ -150,6 +150,7 @@ Version 1 of the format, in the extension's private folder:
 ## Icons
 
 - All shapes are in `src/core/icons.ts` and drawn as SVG in `data:` URIs. Only the status bar needs a font, made from the same shapes.
+- **Other character:** the shape selection also takes a character that isn't in the settings. The input box only accepts a single visible one, which can be an emoji made of several code points. One with more than 16 UTF-16 units, such as a family of four with skin tones, is refused with a message, as cutting it would leave a different picture. Characters from the settings are still cut.
 - **Uncertain:** a disc with "?" in `#0078D4`, in every theme, as an extension can't read the theme's colors.
 - **Stacked:** always two shapes, the active group's in front. If the back one is of an inactive group, it is less faded than elsewhere. Only visible bookmarks count.
 - **Status bar:** one item in the text color. Showing the icon in the group's color needs a second item, and the gap between the two looked strange.

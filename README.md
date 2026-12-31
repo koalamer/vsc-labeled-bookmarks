@@ -48,7 +48,7 @@ Groups keep the bookmarks of different topics apart. New bookmarks go into the a
 * Choose the shape of the group's icon: `shift+alt+b s`
 * Choose its color: `shift+alt+b c`
 
-The shape is one of five drawn ones, or a character such as an emoji. You can set which characters and colors are offered. Most emoji have their own colors, so the group's color has no effect on them.
+The shape is one of five drawn ones, or a character such as an emoji. Choose "Other character…" to type or paste any character. You can set which characters and colors are offered. Most emoji have their own colors, so the group's color has no effect on them.
 
 ## Hiding Icons
 

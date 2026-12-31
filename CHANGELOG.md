@@ -17,6 +17,7 @@ A complete rewrite. Your bookmarks are taken over from 1.x, and the old data is 
 - Support for workspaces with several folders. When you add or remove a folder, you can take the bookmarks along
 - When a folder was deleted and cloned again, you can restore its bookmarks
 - A stacked icon for lines with several bookmarks
+- "Other character…" when choosing the shape of a group's icon, to use any character without adding it to the settings
 - Right-click menu in the tree view, with new actions such as "Move to Group"
 - New bookmark icon with tighter corners, an own icon in the Activity Bar, and group icons in lists and the status bar
 - The status bar shows when icons are hidden
