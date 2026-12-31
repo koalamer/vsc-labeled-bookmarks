@@ -15,6 +15,7 @@ import { Commands, CommandServices } from '../../ui/commands';
 import { Exporter } from '../../ui/exporter';
 import { Navigator } from '../../ui/navigator';
 import { Pickers } from '../../ui/pickers';
+import { escapeIcons } from '../../ui/presentation';
 import { Prompts } from '../../ui/prompts';
 import { Settings } from '../../ui/settings';
 import { WorkspaceFolders } from '../../workspace_folders';
@@ -340,6 +341,69 @@ suite('Commands', function () {
 			assert.ok(box !== undefined);
 			assert.strictEqual(list.groups.length, 1);
 			assert.strictEqual(shape(), 'bookmark ');
+		});
+	});
+
+	suite('names that look like icons', () => {
+		const name = '$(heart)';
+		const escaped = '\\$(heart)';
+
+		test('only what VS Code takes for an icon is escaped', () => {
+			for (let text of ['$(heart)', '$(sync~spin)', '$(A-1)']) {
+				assert.strictEqual(escapeIcons(`a ${text} b`), `a \\${text} b`);
+			}
+			for (let text of ['$(a~1)', '$()', '$(a b)', '$x', '(x)']) {
+				assert.strictEqual(escapeIcons(text), text);
+			}
+		});
+
+		test('the message that a group has no bookmarks', async () => {
+			let shown: Array<string> = [];
+			let original = vscode.window.setStatusBarMessage;
+			let target = vscode.window as unknown as { setStatusBarMessage: (text: string) => vscode.Disposable };
+			target.setStatusBarMessage = text => {
+				shown.push(text);
+				return { dispose: () => { } };
+			};
+			try {
+				list.setActiveGroup(list.addGroup(name, icon).id);
+				await navigator.step('active group', 'next');
+			} finally {
+				vscode.window.setStatusBarMessage = original;
+			}
+			assert.deepStrictEqual(shown, [`No bookmarks of group "${escaped}"`]);
+		});
+
+		test('folders to choose from', async () => {
+			let picks: Array<Array<vscode.QuickPickItem>> = [];
+			window.showQuickPick = async items => { picks.push(items); };
+			let choose = async (text: string, ...buttons: Array<unknown>) =>
+				buttons.find(button => button === 'Copy Bookmarks' || button === 'Move to Another Folder…');
+			window.showInformationMessage = choose;
+			window.showWarningMessage = choose;
+			let folder = { id: 'gone', name: 'gone', uri: 'file:///gone' };
+			let data = {
+				folders: [folder],
+				groups: [{ id: 'g', name: 'default', ...icon }],
+				bookmarks: [{
+					id: 'b', group: 'g', folder: 'gone', path: 'a.txt', line: 0, column: 0,
+					state: 'placed' as const, uncertain: false
+				}],
+			};
+			let gone = new BookmarkList(data, { name: 'default', ...icon });
+			gone.setOpenFolders([{ id: 'open', name, uri: 'file:///' + name }]);
+			let offer = { from: 'folder', name, data };
+			let prompts = new Prompts({
+				list: gone, carryOver: [offer, offer], damaged: 'no', skipped: 0, ownCopies: [],
+				storage: { startSavingLineText: async () => { } },
+			} as unknown as OpenedWorkspace, settings, undefined as unknown as Exporter);
+			parts.push(prompts);
+			prompts.start();
+			await new Promise(resolve => setTimeout(resolve, 50));
+			assert.strictEqual(picks.length, 2);
+			let [copies, targets] = picks;
+			assert.deepStrictEqual(copies.map(({ label }) => label), [escaped, escaped]);
+			assert.deepStrictEqual([targets[0].label, targets[0].description], [escaped, '/' + escaped]);
 		});
 	});
 

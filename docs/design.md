@@ -175,6 +175,7 @@ An import can come from anyone, and saved data can be changed by any program of 
 - **Line text** may contain secrets, and is cut to 200 characters. After turning it off, the user is asked whether to delete [what was saved](#storage). It is still kept in memory, for cut and paste.
 - **Labels and hover texts** are plain text. In Markdown, an imported label could run commands or load pictures.
 - **Names in notifications:** VS Code turns `[text](command:…)` in them into a link that runs the command, so each name goes through `escapeLinks`. Modal dialogs show it as text.
+- **Names never show icons:** VS Code turns `$(heart)` into an icon in the status bar and in the items of popup lists, but not elsewhere. There, each name, label and line text goes through `escapeIcons`, so that it looks the same everywhere (owner).
 - **Colors and characters** are checked before they get into SVG. In the settings, colors can also be short, such as `#f00` or `#f00a`. Any other length becomes grey.
 
 ## Rejected

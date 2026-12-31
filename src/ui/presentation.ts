@@ -28,7 +28,7 @@ export function pathText(list: BookmarkList, file: FileRef): string {
 
 // Popups and the status bar turn "$(name)" into an icon, which code such as "$(document)" can contain.
 export function escapeIcons(text: string): string {
-    return text.replace(/\$\([a-z0-9~-]+\)/gi, '\\$&');
+    return text.replace(/\$\([a-z0-9-]+(?:~[a-z]+)?\)/gi, '\\$&');
 }
 
 // Notifications turn "[text](command:...)" into a link that runs the command, and names can contain that. An invisible

@@ -5,7 +5,7 @@ import { Direction, expandSelection, findStop, NavigationScope, Place } from '..
 import { EditEvents } from '../edit_events';
 import { FileChecks } from '../file_checks';
 import { WorkspaceFolders } from '../workspace_folders';
-import { escapeLinks, pathText } from './presentation';
+import { escapeIcons, escapeLinks, pathText } from './presentation';
 
 const messageTime = 4000;
 const maxShownFiles = 3;
@@ -186,7 +186,7 @@ export class Navigator {
 
     private nothingFound(scope: NavigationScope, hasDormant: boolean): string {
         return `No ${hasDormant ? 'bookmarks, only dormant ones,' : 'bookmarks'}`
-            + (scope === 'all groups in file' ? '' : ` of group "${this.list.activeGroup.name}"`)
+            + (scope === 'all groups in file' ? '' : ` of group "${escapeIcons(this.list.activeGroup.name)}"`)
             + (scope === 'active group' ? '' : ' in this file');
     }
 }

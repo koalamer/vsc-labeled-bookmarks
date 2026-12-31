@@ -6,7 +6,7 @@ import { SavedText } from '../storage/storage';
 import { confirm } from './dialogs';
 import { Exporter } from './exporter';
 import { chooseSubfolder } from './folder_picker';
-import { countText, escapeLinks } from './presentation';
+import { countText, escapeIcons, escapeLinks } from './presentation';
 import { Settings } from './settings';
 
 const markerSetting = 'labeledBookmarks.unicodeMarkers';
@@ -222,8 +222,8 @@ export class Prompts {
         interface Item extends vscode.QuickPickItem { target: FileRef | undefined }
         let picked = await vscode.window.showQuickPick<Item>([
             ...list.folders.map(folder => ({
-                label: folder.name,
-                description: vscode.Uri.parse(folder.uri).path,
+                label: escapeIcons(folder.name),
+                description: escapeIcons(vscode.Uri.parse(folder.uri).path),
                 target: { folder: folder.id, path: '' },
             })),
             { label: 'Choose a subfolder…', target: undefined },
@@ -342,7 +342,7 @@ function quotedNames(named: ReadonlyArray<{ readonly name: string }>): string {
 
 async function pickOffer(offers: ReadonlyArray<CarryOverOffer>): Promise<CarryOverOffer | undefined> {
     return (await vscode.window.showQuickPick(offers.map(offer => ({
-        label: offer.name,
+        label: escapeIcons(offer.name),
         description: (offer.from === 'folder' ? '' : 'unsaved workspace, ') + countText(offer.data.bookmarks.length, 'bookmark'),
         offer,
     })), { placeHolder: 'select the bookmarks to copy', ignoreFocusOut: true }))?.offer;
