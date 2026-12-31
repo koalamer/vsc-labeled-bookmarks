@@ -6,6 +6,7 @@ import * as vscode from 'vscode';
 import { BookmarkList, ListData } from '../../core/bookmark_list';
 import { ChangeTracker } from '../../core/change_tracker';
 import { FileRef, getPresentLineText, normalizeLineText } from '../../core/model';
+import { Git } from '../../git/git';
 import { EditEvents } from '../../edit_events';
 import { FileChecks, GitSource } from '../../file_checks';
 import { GitAccess } from '../../git_access';
@@ -21,6 +22,7 @@ suite('Files changed by other programs', function () {
 	let settings: Settings;
 	let list: BookmarkList;
 	let checks: FileChecks;
+	let tracker: ChangeTracker;
 	let edits: EditEvents;
 	let parts: Array<{ dispose: () => void }>;
 	let directory: string;
@@ -29,7 +31,7 @@ suite('Files changed by other programs', function () {
 	function connect(data: ListData, git: GitSource = new GitAccess(settings)) {
 		list = new BookmarkList(data, { name: 'default', shape: 'bookmark', color: '00ddddff', unicodeMarker: '' });
 		let folders = new WorkspaceFolders(list);
-		let tracker = new ChangeTracker(list);
+		tracker = new ChangeTracker(list);
 		checks = new FileChecks(list, tracker, folders, git, () => edits.flush());
 		edits = new EditEvents(tracker, folders, checks, () => { });
 		parts = [edits, checks, tracker, folders];
@@ -73,6 +75,48 @@ suite('Files changed by other programs', function () {
 				...ref(), group: list.activeGroup.id, line, column: 0, label: content[line].trim(), lineText: normalizeLineText(content[line])
 			});
 		}
+	}
+
+	function addWith(line: number, label: string, lineText: string) {
+		list.addBookmark({ ...ref(), group: list.activeGroup.id, line, column: 0, label, lineText });
+	}
+
+	// Lets checks wait for git, so that something can happen in the meantime.
+	function connectWithGate() {
+		let access = new GitAccess(settings);
+		let gate = { waiting: 0, isClosed: false };
+		let pause = () => new Promise(resolve => setTimeout(resolve, 20));
+		close();
+		connect({ folders: [], groups: [], bookmarks: [] }, {
+			getGit: async () => {
+				gate.waiting++;
+				while (gate.isClosed) {
+					await pause();
+				}
+				gate.waiting--;
+				return access.getGit();
+			}
+		});
+		return {
+			close: () => { gate.isClosed = true; },
+			open: () => { gate.isClosed = false; },
+			untilWaiting: async () => {
+				for (let i = 0; i < 400 && gate.waiting === 0; i++) {
+					await pause();
+				}
+				assert.ok(gate.waiting > 0);
+			},
+		};
+	}
+
+	// As when it is deleted in VS Code.
+	function deleteFile() {
+		tracker.pathDeleted(ref());
+		fs.unlinkSync(path.join(directory, 'a.txt'));
+	}
+
+	function sleep(time: number): Promise<void> {
+		return new Promise(resolve => setTimeout(resolve, time));
 	}
 
 	function state(): string {
@@ -285,5 +329,159 @@ suite('Files changed by other programs', function () {
 		await until('L10:6 L20:21');
 		await new Promise(resolve => setTimeout(resolve, 1000));
 		assert.strictEqual(state(), 'L10:6 L20:21');
+	});
+
+	test('an import during a check', async () => {
+		let gate = connectWithGate();
+		commit(text());
+		add(10);
+		await untilRecorded();
+		gate.close();
+		let running = checks.check(ref(), true);
+		await gate.untilWaiting();
+		list.change('import', () => addWith(20, 'L25', 'L25'));
+		await sleep(700);
+		gate.open();
+		await running;
+		await until('L10:10 L25:25');
+	});
+
+	test('a file that is deleted during a check, and restored', async () => {
+		let gate = connectWithGate();
+		commit(text());
+		add(10);
+		await untilRecorded();
+		gate.close();
+		let running = checks.check(ref(), true);
+		await gate.untilWaiting();
+		deleteFile();
+		gate.open();
+		await running;
+		assert.strictEqual(state(), 'L10:10z');
+		write(text());
+		await checks.checkAll();
+		assert.strictEqual(state(), 'L10:10');
+	});
+
+	test('a file that is deleted right after an outside change, and restored', async () => {
+		commit(text());
+		let { document } = await open();
+		add(10);
+		await untilRecorded();
+		let changed = text([9, 'x'], [11, 'y']);
+		write(changed);
+		for (let i = 0; i < 250 && document.lineAt(9).text !== 'x'; i++) {
+			await sleep(20);
+		}
+		await sleep(100); // until the change is no longer held back
+		deleteFile();
+		await sleep(1000);
+		assert.strictEqual(state(), 'L10:10z');
+		write(changed);
+		await checks.checkAll();
+		assert.strictEqual(state(), 'L10:10');
+	});
+
+	test('a bookmark added or moved during a check is recorded', async () => {
+		let gate = connectWithGate();
+		commit(text());
+		add(10, 20);
+		await untilRecorded();
+		gate.close();
+		let running = checks.check(ref(), true);
+		await gate.untilWaiting();
+		add(25);
+		let { id } = list.bookmarks[0];
+		list.change('user', () => {
+			list.forgetPlacements(id);
+			list.setPosition(id, { line: 5, lineText: 'L5' });
+		});
+		gate.open();
+		await running;
+		await sleep(1500);
+		let confirmed = list.getTrackedFile(ref())?.placements.filter(placement => placement.confirmed).map(({ line }) => line) ?? [];
+		assert.deepStrictEqual(confirmed.sort((a, b) => Number(a) - Number(b)), [5, 20, 25]);
+	});
+
+	test('typing right after adding a bookmark doesn\'t cancel the check', async () => {
+		commit(text());
+		let editor = await open();
+		add(10);
+		assert.ok(await editor.edit(edit => edit.insert(new vscode.Position(0, 0), 'x')));
+		await sleep(1500);
+		assert.strictEqual(state(), 'L10:10');
+		assert.notStrictEqual(list.getTrackedFile(ref()), undefined);
+	});
+
+	test('another outside change just before the bookmarks are placed', async () => {
+		let access = new GitAccess(settings);
+		let beforeAnswer: (() => Promise<void>) | undefined;
+		close();
+		connect({ folders: [], groups: [], bookmarks: [] }, {
+			getGit: async () => {
+				let git = await access.getGit();
+				return git && Object.assign(Object.create(git) as Git, {
+					diffFile: async (...args: Parameters<Git['diffFile']>) => {
+						let answer = await git.diffFile(...args);
+						let wait = beforeAnswer;
+						beforeAnswer = undefined;
+						await wait?.();
+						return answer;
+					}
+				});
+			}
+		});
+		commit(text());
+		await open();
+		add(25);
+		await untilRecorded();
+		let textWhenPlaced: string | undefined;
+		beforeAnswer = () => new Promise(resolve => {
+			let subscription = vscode.workspace.onDidChangeTextDocument(() => {
+				subscription.dispose();
+				let placed = list.onDidChange(() => {
+					let [{ line, uncertain, lineText }] = list.bookmarks;
+					if (!uncertain) {
+						placed.dispose();
+						textWhenPlaced = line + ' ' + lineText;
+					}
+				});
+				resolve();
+			});
+			write('new\nnew\n' + text([24, 'x'], [26, 'y']));
+		});
+		write(text([24, 'x'], [26, 'y']));
+		await until('L25:27');
+		assert.strictEqual(textWhenPlaced, '27 L25');
+		assert.strictEqual(list.bookmarks[0].lineText, 'L25');
+	});
+
+	test('the empty line after the last line break, which git doesn\'t know', async () => {
+		commit(text());
+		addWith(40, 'end', '');
+		await untilRecorded();
+		commit('p\nq\n' + text().trimEnd());
+		await checks.checkAll();
+		assert.strictEqual(state(), 'end:41?');
+	});
+
+	test('a blank line that is moved during a check', async () => {
+		let gate = connectWithGate();
+		commit(text([10, '']));
+		let editor = await open();
+		addWith(10, 'blank', '');
+		await untilRecorded();
+		gate.close();
+		write(text([9, 'x'], [10, ''], [11, 'yy']));
+		await until('blank:10?');
+		await gate.untilWaiting();
+		// as "Move Line Down" does it
+		assert.ok(await editor.edit(edit => {
+			edit.insert(new vscode.Position(10, 0), 'yy\n');
+			edit.delete(new vscode.Range(10, 0, 11, 2));
+		}));
+		assert.strictEqual(editor.document.lineAt(10).text, 'yy');
+		gate.open();
+		await until('blank:11');
 	});
 });

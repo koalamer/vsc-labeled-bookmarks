@@ -40,7 +40,9 @@ export async function openRepository(
 
 // A file as it is now, seen through git.
 export class GitFile {
-    private readonly diffs = new Map<string, Promise<ReadonlyArray<Hunk> | undefined>>();
+    // What git answered so far, as the bookmarks of a file mostly need the same.
+    private readonly answers = new Map<string, Promise<unknown>>();
+    private readonly unanswered = new Set<string>();
 
     private constructor(
         private readonly git: Git,
@@ -83,6 +85,14 @@ export class GitFile {
             return undefined;
         }
 
+        let result = await this.placeFromHistory(file, bookmark, lineText, history);
+        // what was stopped looks like something git doesn't have, so nothing concluded from that counts
+        return this.signal.aborted ? undefined : result;
+    }
+
+    private async placeFromHistory(
+        file: TrackedFile, bookmark: string, lineText: string | undefined, history: ReadonlyArray<Origin>
+    ): Promise<FoundLine | undefined> {
         let result = await this.placeFromCommit(file, bookmark, lineText, history);
         if (isCertain(result)) {
             return result;
@@ -90,7 +100,9 @@ export class GitFile {
         // its version may have been committed since without being noticed
         let uncommitted = history.find(({ version, placement }) => version.commit === undefined && placement.line !== null);
         let direct = uncommitted && await this.compare(uncommitted, lineText);
-        return isCertain(direct) ? direct : result ?? direct;
+        // if it was the last one with the line, the commits can only tell that they never had it
+        let isLast = uncommitted === history.find(({ placement }) => placement.line !== null);
+        return isCertain(direct) || result === 'absent' && isLast ? direct ?? result : result ?? direct;
     }
 
     // Where the lines are in the commit that is checked out, if the file has changes since then.
@@ -108,8 +120,9 @@ export class GitFile {
         );
         let commit = this.commit;
         let compared = commit === undefined ? [] : (await Promise.all(origins.map(async origin => {
-            let relation = await this.git.compareCommits(
-                this.repository.root, commit, origin.version.commit as string, this.signal
+            let other = origin.version.commit as string;
+            let relation = await this.ask(`relation ${other}`, () =>
+                this.git.compareCommits(this.repository.root, commit, other, this.signal)
             );
             return relation === undefined ? [] : [{ ...origin, ...relation }];
         }))).flat().sort((a, b) => a.onlyInA + a.onlyInB - b.onlyInA - b.onlyInB);
@@ -156,19 +169,24 @@ export class GitFile {
             return undefined;
         }
         let { git, repository: { root }, signal } = this;
-        let ancestor = await git.getCommonAncestor(root, this.commit as string, version.commit as string, signal);
+        let commit = version.commit as string;
+        let ancestor = await this.ask(`ancestor ${commit}`, () =>
+            git.getCommonAncestor(root, this.commit as string, commit, signal)
+        );
         if (ancestor === undefined) {
             return undefined;
         }
         let oldPath = this.repository.toGit(version.path);
-        let blob = await git.getBlob(root, ancestor, this.gitPath, signal)
-            ?? (oldPath === undefined ? undefined : await git.getBlob(root, ancestor, oldPath, signal));
+        let getBlob = (path: string) => this.ask(`blob ${ancestor} ${path}`, () => git.getBlob(root, ancestor, path, signal));
+        let blob = await getBlob(this.gitPath) ?? (oldPath === undefined ? undefined : await getBlob(oldPath));
         if (blob === undefined) {
             return undefined;
         }
 
         let known = placementsOf(file, bookmark).find(origin => origin.version.blob === blob)?.placement;
-        let hunks = known === undefined ? await git.diffBlobs(root, version.blob, blob, signal) : undefined;
+        let hunks = known === undefined
+            ? await this.ask(`diff ${version.blob} ${blob}`, () => git.diffBlobs(root, version.blob, blob, signal))
+            : undefined;
         let inAncestor: FoundLine | undefined = known === undefined
             ? hunks && followLine(hunks, placement.line, lineText)
             : known.line === null ? 'absent' : { line: known.line, uncertain: false };
@@ -193,12 +211,27 @@ export class GitFile {
             : findUncommittedLine(hunks, { afterLine, offset }, lineText);
     }
 
-    // Many bookmarks need the same comparison.
     private diffTo(blob: string): Promise<ReadonlyArray<Hunk> | undefined> {
-        let diff = this.diffs.get(blob)
-            ?? this.git.diffFile(this.repository.root, blob, this.gitPath, this.version.blob, this.signal);
-        this.diffs.set(blob, diff);
-        return diff;
+        return this.ask(`diff ${blob}`, () =>
+            this.git.diffFile(this.repository.root, blob, this.gitPath, this.version.blob, this.signal)
+        );
+    }
+
+    // Runs a command only once. If there was no answer, it is tried a second time, as it may only have failed to start.
+    private ask<T>(key: string, command: () => Promise<T | undefined>): Promise<T | undefined> {
+        let known = this.answers.get(key) as Promise<T | undefined> | undefined;
+        if (known !== undefined) {
+            return known;
+        }
+        let answer = command().then(result => {
+            if (result === undefined && !this.unanswered.has(key)) {
+                this.unanswered.add(key);
+                this.answers.delete(key);
+            }
+            return result;
+        });
+        this.answers.set(key, answer);
+        return answer;
     }
 }
 
@@ -207,10 +240,13 @@ export async function findRenamed(
     git: Git, repository: Repository, file: TrackedFile, signal: AbortSignal
 ): Promise<string | undefined> {
     let head = await git.getHead(repository.root, signal);
+    let versions = new Map(file.versions.map(version => [version.id, version]));
     let seen = new Set<string>();
-    for (let { version } of file.placements.flatMap(({ bookmark }) => placementsOf(file, bookmark))) {
-        let oldPath = repository.toGit(version.path);
-        if (head === undefined || version.commit === undefined || oldPath === undefined || seen.has(version.commit)) {
+    // newest first
+    for (let id of new Set(file.placements.map(({ version }) => version))) {
+        let version = versions.get(id);
+        let oldPath = version && repository.toGit(version.path);
+        if (head === undefined || version?.commit === undefined || oldPath === undefined || seen.has(version.commit)) {
             continue;
         }
         seen.add(version.commit);

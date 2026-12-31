@@ -89,16 +89,18 @@ export function followLine(hunks: ReadonlyArray<Hunk>, line: number, lineText?: 
             shift = newStart + newLines.length - oldStart - oldLines.length;
             continue;
         }
+        let text = normalizeLineText(oldLines[line - oldStart]);
         if (newLines.length === 0) {
-            return 'absent';
+            return findMoved(hunks, text) ?? 'absent';
         }
         if (oldLines.length === 1 && newLines.length === 1) {
             return { line: newStart, uncertain: false };
         }
         let expected = Math.min(newStart + line - oldStart, newStart + newLines.length - 1);
         let added = newLines.map((text, i) => ({ line: newStart + i, text }));
-        return findNearest(added, normalizeLineText(oldLines[line - oldStart]), expected)
+        return findNearest(added, text, expected)
             ?? findNearest(added, lineText, expected)
+            ?? findMoved(hunks, text)
             ?? { line: expected, uncertain: true };
     }
     return { line: line + shift, uncertain: false };
@@ -121,19 +123,38 @@ export function findUncommittedLine(
     hunks: ReadonlyArray<Hunk>, { afterLine, offset }: UncommittedLine, lineText: string | undefined
 ): FoundLine {
     let above = afterLine === -1 ? { line: -1, uncertain: false } : followLine(hunks, afterLine);
-    let expected = above === 'absent' ? undefined : above.line + offset;
-    let hunk = expected === undefined ? undefined : hunkOfNewLine(hunks, expected);
-    if (hunk?.oldStart !== afterLine + 1) {
-        hunk = undefined;
-    }
-    if (expected !== undefined && hunk !== undefined && lineText !== undefined
-        && normalizeLineText(hunk.newLines[expected - hunk.newStart]) === lineText) {
-        return { line: expected, uncertain: false };
+    // the lines that were added after the one above, which can have been replaced together with it
+    let hunk = hunks.find(({ oldStart, oldLines, newLines }) =>
+        newLines.length > 0 && oldStart <= afterLine + 1 && afterLine + 1 <= oldStart + oldLines.length
+    );
+    if (hunk === undefined) {
+        return findNearest(addedLines(hunks), lineText, (above === 'absent' ? afterLine : above.line) + offset) ?? 'absent';
     }
 
-    let added = hunks.flatMap(({ newStart, newLines }) => newLines.map((text, i) => ({ line: newStart + i, text })));
-    return findNearest(added, lineText, expected ?? afterLine + offset)
-        ?? (expected !== undefined && hunk !== undefined ? { line: expected, uncertain: true } : 'absent');
+    let { oldStart, newStart, newLines } = hunk;
+    let last = newStart + newLines.length - 1;
+    if (above === 'absent' || above.line < newStart - 1 || above.line > last) {
+        // it was moved elsewhere
+        above = { line: Math.min(newStart + afterLine - oldStart, last), uncertain: true };
+    }
+    let expected = Math.min(above.line + offset, last);
+    if (oldStart === afterLine + 1 && above.line + offset === expected && lineText !== undefined
+        && normalizeLineText(newLines[expected - newStart]) === lineText) {
+        return { line: expected, uncertain: false };
+    }
+    return findNearest(addedLines(hunks), lineText, expected)
+        // nothing is left if the last one of them is the line above
+        ?? (expected > above.line || above.uncertain ? { line: expected, uncertain: true } : 'absent');
+}
+
+function addedLines(hunks: ReadonlyArray<Hunk>): Array<{ line: number, text: string }> {
+    return hunks.flatMap(({ newStart, newLines }) => newLines.map((text, i) => ({ line: newStart + i, text })));
+}
+
+// Where the text of a removed line was added elsewhere. This can be a coincidence.
+function findMoved(hunks: ReadonlyArray<Hunk>, text: string): FoundLine | undefined {
+    let found = findNearest(addedLines(hunks), text, 0);
+    return found === undefined || found.uncertain ? undefined : { line: found.line, uncertain: true };
 }
 
 function hunkOfNewLine(hunks: ReadonlyArray<Hunk>, line: number): Hunk | undefined {

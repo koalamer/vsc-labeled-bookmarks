@@ -15,7 +15,6 @@ const typingPause = 1000;
 const gitTimeout = 5000;
 const maxFileSize = 50 * 1024 * 1024; // VS Code gives extensions no larger ones
 const checksAtOnce = 4;
-const importKey = ''; // for the timer, never the key of a file
 
 export interface GitSource {
     getGit(): Promise<Git | undefined>;
@@ -31,7 +30,7 @@ interface Snapshot {
     // What to do if git can't help. 'keep': the change tracker has done what is possible.
     readonly fallback: 'keep' | 'changed' | 'unchecked';
     readonly mustRecord: boolean;
-    readonly edits: Array<LineEdit>; // made since
+    readonly edits: Array<{ readonly edit: LineEdit, readonly lines: ReadonlyArray<string> }>; // made since
     readonly movedByUser: Set<string>; // since
     readonly done: Promise<void>;
     readonly finish: () => void;
@@ -44,6 +43,8 @@ export class FileChecks {
     private readonly followed = new Set<string>();
     private readonly edited = new Map<string, vscode.TextDocument>(); // since their content id was calculated
     private readonly timers = new Map<string, NodeJS.Timeout>();
+    // Files that have to be checked again after the check that is running, as it began too early to know why.
+    private readonly forgotten = new Set<string>();
     private readonly confirmed = new Set<string>(); // bookmarks placed by the user, but not recorded yet
     private readonly imported = new Map<string, FileRef>(); // files with imported bookmarks, to be checked
     private readonly subscriptions: Array<{ dispose: () => void }>;
@@ -122,7 +123,7 @@ export class FileChecks {
         this.flush();
         if (this.snapshots.has(key)) {
             await this.settled(key);
-            return mustRecord ? this.check(file, true) : undefined;
+            return mustRecord || this.forgotten.has(key) ? this.check(file, mustRecord) : undefined;
         }
 
         let document = this.findDocument(file);
@@ -177,9 +178,12 @@ export class FileChecks {
         let snapshot = this.snapshots.get(key);
         if (!isOutside) {
             action();
-            snapshot?.edits.push(new LineEdit(changes, toTextLines(splitLines(document.getText()))));
+            if (snapshot !== undefined) {
+                let after = splitLines(document.getText());
+                snapshot.edits.push({ edit: new LineEdit(changes, toTextLines(after)), lines: after });
+            }
             this.edited.set(key, document);
-            this.schedule(key, typingPause, () => this.updateContentIds());
+            this.schedule('typing', typingPause, () => this.updateContentIds());
             return;
         }
 
@@ -196,7 +200,7 @@ export class FileChecks {
         let text = Array.from({ length: lines.lineCount }, (_, i) => lines.lineAt(i)).join('\n');
         this.addSnapshot(file, text, unsure, snapshot?.fallback ?? (isFollowed ? 'keep' : 'unchecked'), true);
         this.edited.set(key, document);
-        this.schedule(key, settleTime, () => { void this.run(key); });
+        this.schedule('place ' + key, settleTime, () => { void this.run(key); });
     }
 
     // Notes which contents the bookmarks belong to, for files that were edited.
@@ -256,6 +260,9 @@ export class FileChecks {
         let key = fileKey(file);
         let finish = () => { };
         let done = new Promise<void>(resolve => { finish = resolve; });
+        if (!this.snapshots.has(key)) {
+            this.forgotten.delete(key); // this check knows about it
+        }
         this.snapshots.get(key)?.finish();
         this.snapshots.set(key, {
             file, text, unsure, fallback, mustRecord, done, finish,
@@ -316,7 +323,11 @@ export class FileChecks {
                 && bookmark.uncertain && before.line >= lines.length) {
                 result = 'absent';
             }
-            if (result !== undefined && (result === 'absent' || result.line < lines.length)) {
+            // for git, a line break at the end doesn't begin another line
+            if (result !== undefined && result !== 'absent' && result.line >= lines.length) {
+                result = { line: lines.length - 1, uncertain: true };
+            }
+            if (result !== undefined) {
                 found.set(bookmark.id, result);
             }
             let place = found.get(bookmark.id)
@@ -329,6 +340,8 @@ export class FileChecks {
             inHead = await gitFile.describeInHead(certain.map(({ line }) => line));
         }
 
+        // Reading the document below must not run ahead of the positions.
+        this.flush();
         // a later change replaces this one, and everything unsure is passed on to it
         if (this.snapshots.get(key) !== snapshot || this.isClosed || this.list.inFile(file).length === 0) {
             return;
@@ -340,12 +353,15 @@ export class FileChecks {
         let document = this.findDocument(file);
         let current = document === undefined ? lines : splitLines(document.getText());
         // if git was too slow, it is tried again at the next check
-        let isTimedOut = signal.aborted && unsure.size > 0;
+        let mustCheckAgain = signal.aborted && unsure.size > 0 || this.forgotten.has(key);
 
         this.tracker.correct(() => {
-            for (let [id, place] of found) {
-                if (!isMoved(id)) {
-                    this.move(id, place, unsure.get(id) as Bookmark, snapshot.edits, current);
+            for (let { id, state } of bookmarks) {
+                let place = found.get(id);
+                // the file was deleted in the meantime
+                let isGone = state === 'placed' && this.list.getBookmark(id)?.state === 'dormant';
+                if (place !== undefined && !isMoved(id) && !isGone) {
+                    this.move(id, place, unsure.get(id) as Bookmark, lines, snapshot.edits);
                 }
             }
             for (let { id, line, lineText, state, uncertain } of this.list.inFile(file)) {
@@ -373,7 +389,7 @@ export class FileChecks {
             if (gitFile === undefined || gitFile.isSaved) {
                 certain.filter(({ id }) => !snapshot.movedByUser.has(id)).forEach(({ id }) => this.confirmed.delete(id));
             }
-            let contentId = isTimedOut ? undefined : getContentId(current.join('\n'));
+            let contentId = mustCheckAgain ? undefined : getContentId(current.join('\n'));
             if (updated !== this.list.getTrackedFile(file) || updated.contentId !== contentId) {
                 this.list.setTrackedFile({ ...updated, contentId });
             }
@@ -384,18 +400,19 @@ export class FileChecks {
     }
 
     // Lines typed or deleted since the snapshot are taken into account.
-    private move(id: string, place: FoundLine, before: Bookmark, edits: ReadonlyArray<LineEdit>, lines: ReadonlyArray<string>) {
+    private move(id: string, place: FoundLine, before: Bookmark, lines: ReadonlyArray<string>, edits: Snapshot['edits']) {
         if (place === 'absent') {
             this.list.setPosition(id, { state: 'dormant', uncertain: false, line: before.line, lineText: before.lineText });
             return;
         }
         let line = place.line;
-        for (let edit of edits) {
-            let result = edit.follow(line, false);
+        for (let { edit, lines: after } of edits) {
+            let result = edit.follow(line, lines[line].trim() === '');
             if (result.kind !== 'kept') {
                 return; // the tracker has decided what to do
             }
             line = result.line;
+            lines = after;
         }
         if (line < lines.length) {
             this.list.setPosition(id, {
@@ -407,7 +424,8 @@ export class FileChecks {
         }
     }
 
-    private onListChanged({ cause, positions }: ListChange) {
+    private onListChanged({ cause, positions, forgotten }: ListChange) {
+        [...forgotten].filter(key => this.snapshots.has(key)).forEach(key => this.forgotten.add(key));
         if (cause === 'tracking' || positions.size === 0) {
             return;
         }
@@ -427,7 +445,7 @@ export class FileChecks {
         if (cause === 'import') {
             this.list.change('tracking', () => files.forEach(file => this.list.forgetContent(file)));
             files.forEach((file, key) => this.imported.set(key, file));
-            this.schedule(importKey, settleTime, () => {
+            this.schedule('import', settleTime, () => {
                 let imported = [...this.imported.values()];
                 this.imported.clear();
                 void this.checkFiles(imported);
@@ -435,18 +453,13 @@ export class FileChecks {
             return;
         }
         for (let [key, file] of files) {
-            if (!this.snapshots.has(key)) {
-                this.schedule(key, settleTime, () => { void this.check(file); });
-            }
+            // a check that is running began without them, so there is another one afterwards
+            this.schedule('record ' + key, settleTime, () => { void this.check(file, true); });
         }
     }
 
-    // One timer per file: whatever comes later includes what was planned before.
+    // One timer for each purpose and file, which starts again with each call.
     private schedule(key: string, delay: number, action: () => void) {
-        // an outside change must not be put off by typing
-        if (delay === typingPause && this.snapshots.has(key)) {
-            return;
-        }
         clearTimeout(this.timers.get(key));
         this.timers.set(key, setTimeout(() => {
             this.timers.delete(key);

@@ -85,6 +85,24 @@ function text(lines: Array<string>): string {
     return lines.join('\n') + '\n';
 }
 
+function isGuess(found: FoundLine | undefined): boolean {
+    return found !== undefined && found !== 'absent' && found.uncertain;
+}
+
+// Counts the git processes, and can let a command fail.
+function countCommands(git: Git): { count: number, fail?: string, before?: (command: string) => void } {
+    type Run = (directory: string, args: ReadonlyArray<string>, ...rest: Array<unknown>) => Promise<string | undefined>;
+    let target = git as unknown as { run: Run };
+    let run = target.run.bind(git);
+    let state: ReturnType<typeof countCommands> = { count: 0 };
+    target.run = async (directory, args, ...rest) => {
+        state.count++;
+        state.before?.(args[0]);
+        return args[0] === state.fail ? undefined : run(directory, args, ...rest);
+    };
+    return state;
+}
+
 // Replaces some lines by others, or by nothing if the text is '-'.
 function edited(lines: Array<string>, ...changes: Array<[line: number, text: string]>): string {
     let texts = new Map(changes);
@@ -172,6 +190,84 @@ suite('Git', function () {
         assert.strictEqual(await repository.place(), '  added');
     });
 
+    test('an uncommitted line that was committed and changed unnoticed is not taken for a removed one', async () => {
+        repository.commit(text(lines));
+        repository.write(edited(lines, [10, 'L10\nadded']));
+        await repository.bookmark('added');
+        repository.commit();
+        repository.commit(edited(lines, [10, 'L10 changed\nadded, changed\nmore']));
+        assert.strictEqual(await repository.place(), 'added, changed?');
+    });
+
+    test('an older uncommitted version doesn\'t bring back a line that a later commit removed', async () => {
+        repository.commit(text(lines));
+        repository.write(edited(lines, [11, 'L11 changed']));
+        await repository.bookmark('L10');
+        repository.run('stash', '-q');
+        assert.strictEqual(await repository.place(), 'L10');
+        repository.commit(edited(lines, [3, 'x\nL3']));
+        assert.strictEqual(await repository.place(), 'L10');
+        repository.commit(edited(lines, [3, 'x\nL3'], [10, '-']));
+        // compared with the stashed version alone, it could still be there
+        assert.strictEqual(await repository.place(), 'absent');
+    });
+
+    test('bookmarks of a file share what git answers', async () => {
+        let ids = [...Array(20).keys()].map(i => 'b' + i);
+        let long = numbered(60);
+        let record = async (shift: number) => {
+            let gitFile = await repository.open() ?? assert.fail();
+            repository.tracked = recordPlacements(repository.tracked, gitFile.version, ids.map(
+                (bookmark, i) => ({ bookmark, line: i + 20 + shift, confirmed: false })
+            ));
+        };
+        repository.commit(text(long));
+        repository.run('branch', 'other');
+        for (let i = 0; i < 4; i++) {
+            repository.commit(text([...Array(i + 1).fill('new'), ...long]));
+            await record(i + 1);
+        }
+        repository.run('checkout', '-q', 'other');
+        repository.commit(text(['x', 'y', ...long]));
+
+        let run = countCommands(repository.git);
+        let gitFile = await repository.open() ?? assert.fail();
+        let opened = run.count;
+        assert.deepStrictEqual(await gitFile.place(repository.tracked, ids[0], 'L20'), { line: 22, uncertain: false });
+        let first = run.count - opened;
+        for (let [i, id] of ids.entries()) {
+            assert.deepStrictEqual(await gitFile.place(repository.tracked, id, 'L' + (i + 20)), { line: i + 22, uncertain: false });
+        }
+        assert.strictEqual(run.count - opened, first);
+        assert.ok(first > 4 && first < 12, String(first));
+    });
+
+    test('a command that failed or was stopped doesn\'t mislead the other bookmarks', async () => {
+        repository.commit(text(lines));
+        repository.run('checkout', '-q', '-b', 'one');
+        repository.commit(edited(lines, [10, 'L10 on one']));
+        await repository.bookmark('L10 on one');
+        repository.run('checkout', '-q', '-b', 'two', 'main');
+        repository.commit(edited(lines, [9, 'nine\nand a half'], [11, 'eleven']));
+
+        let run = countCommands(repository.git);
+        let gitFile = await repository.open() ?? assert.fail();
+        run.fail = 'merge-base';
+        let place = () => gitFile.place(repository.tracked, 'b', 'L10 on one');
+        // without the common ancestor, the line can only be guessed
+        assert.ok(isGuess(await place()));
+        run.fail = undefined;
+        assert.deepStrictEqual(await place(), { line: 11, uncertain: false });
+
+        let controller = new AbortController();
+        gitFile = await repository.open(controller.signal) ?? assert.fail();
+        run.fail = 'merge-base';
+        assert.ok(isGuess(await place()));
+        run.before = () => controller.abort();
+        // the direct comparison is known by now, but it is not the one to use
+        assert.strictEqual(await place(), undefined);
+    });
+
     test('line endings changed by git', async () => {
         repository.commit(text(lines));
         await repository.bookmark('L10');
@@ -217,6 +313,44 @@ suite('Git', function () {
         assert.strictEqual(await find('repo/src', path => 'repo/' + path), 'repo/moved.txt');
         assert.strictEqual(await find('', path => path.replace('src/', '')), undefined); // it left the folder
         assert.strictEqual(await openRepository(repository.git, source, 'link', signal), undefined);
+    });
+
+    test('looking for a renamed file takes no longer for each of many bookmarks', async () => {
+        repository.commit(text(lines));
+        let head = repository.run('rev-parse', 'HEAD').trim();
+        let signal = AbortSignal.timeout(5000);
+        let reads = 0;
+        let placements = [...Array(500).keys()].map(i => ({
+            get bookmark() {
+                reads++;
+                return 'b' + i;
+            },
+            version: 1, line: 1, confirmed: false
+        }));
+        let opened = await openRepository(repository.git, path.join(repository.directory, 'src'), 'src', signal) ?? assert.fail();
+        await findRenamed(repository.git, opened, {
+            ...repository.tracked, versions: [{ id: 1, blob: head, commit: head, path: name }], placements
+        }, signal);
+        assert.ok(reads <= 1000, String(reads));
+    });
+
+    test('missing versions of a partial clone are not fetched, also by older versions of git', async function () {
+        if (process.platform === 'win32') {
+            this.skip(); // needs a shell script
+        }
+        repository.commit(text(lines));
+        repository.commit(edited(lines, [10, '-']));
+        let [from, to] = ['HEAD~1', 'HEAD'].map(commit => repository.run('rev-parse', `${commit}:${name}`).trim());
+        repository.run('config', 'uploadpack.allowFilter', 'true');
+        repository.run('config', 'uploadpack.allowAnySHA1InWant', 'true');
+        let clone = path.join(repository.directory, 'clone');
+        repository.run('clone', '-q', '--no-checkout', '--filter=blob:none', 'file://' + repository.directory, clone);
+        // these don't know GIT_NO_LAZY_FETCH
+        let old = path.join(repository.directory, 'old-git');
+        fs.writeFileSync(old, '#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec git "$@"\n', { mode: 0o755 });
+        let signal = AbortSignal.timeout(5000);
+        assert.strictEqual((await new Git(old).diffBlobs(repository.directory, from, to, signal))?.length, 1);
+        assert.strictEqual(await new Git(old).diffBlobs(clone, from, to, signal), undefined);
     });
 
     test('files that are converted for git are left alone', async () => {

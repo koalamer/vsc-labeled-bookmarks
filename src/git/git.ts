@@ -145,6 +145,7 @@ function getEnvironment(): NodeJS.ProcessEnv {
         'GIT_OPTIONAL_LOCKS': '0', // don't get in the way of the user's git commands
         'GIT_LITERAL_PATHSPECS': '1', // file names can contain * and [
         'GIT_NO_LAZY_FETCH': '1', // no network
+        'GIT_ALLOW_PROTOCOL': 'none', // the same for versions of git that don't know the one above
         'GIT_TERMINAL_PROMPT': '0',
     });
     /* eslint-enable @typescript-eslint/naming-convention */

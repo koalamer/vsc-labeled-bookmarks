@@ -24,6 +24,7 @@ export interface ListChange {
     readonly activeGroup: boolean;
     readonly folders: boolean;
     readonly tracking: boolean;
+    readonly forgotten: ReadonlySet<string>; // keys of files to be checked again, even if they look unchanged
 }
 
 export type NewBookmark = Pick<Bookmark, 'group' | 'folder' | 'path' | 'line' | 'column' | 'label' | 'lineText'>;
@@ -55,12 +56,13 @@ class PendingChange {
     public activeGroup = false;
     public folders = false;
     public tracking = false;
+    public forgotten = new Set<string>();
 
     constructor(public cause: ChangeCause) { }
 
     public isEmpty(): boolean {
         return this.bookmarks.size === 0
-            && !this.groups && !this.activeGroup && !this.folders && !this.tracking;
+            && !this.groups && !this.activeGroup && !this.folders && !this.tracking && this.forgotten.size === 0;
     }
 }
 
@@ -527,6 +529,7 @@ export class BookmarkList {
 
     // Makes sure that a file is compared with its bookmarks again, even if it looks unchanged.
     public forgetContent(file: FileRef) {
+        this.record(pending => { pending.forgotten.add(fileKey(file)); });
         let tracked = this.getTrackedFile(file);
         if (tracked?.contentId !== undefined) {
             this.setTrackedFile({ ...tracked, contentId: undefined });
@@ -633,6 +636,9 @@ export class BookmarkList {
         // if the bookmarks belong to different contents, some of them have to be placed again
         let contentId = known.contentId === file.contentId ? known.contentId : undefined;
         this.setTrackedFile({ ...known, contentId, versions, placements: [...known.placements, ...placements] });
+        if (contentId === undefined) {
+            this.forgetContent(file);
+        }
     }
 
     private forgetEmptyFolder(id: string) {

@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import { describeInCommitted, findUncommittedLine, followLine, parseDiff } from '../../core/file_diff';
 import { splitLines } from '../../core/line_edits';
-import { Bookmark, maxPlacements, TrackedFile } from '../../core/model';
+import { Bookmark, fileKey, maxPlacements, TrackedFile } from '../../core/model';
 import { getContentId, isRecorded, placeByText, recordPlacements } from '../../core/placement_history';
 import { add, file, makeList } from './helpers';
 
@@ -61,6 +61,33 @@ suite('File diff', () => {
         assert.strictEqual(findUncommittedLine(hunks, { afterLine: 9, offset: 1 }, 'gone'), 'absent');
         assert.strictEqual(findUncommittedLine([], above, 'p'), 'absent');
     });
+
+    test('keeps uncommitted lines among the added ones that are left there', () => {
+        let find = (diff: string, offset: number, lineText?: string) =>
+            findUncommittedLine(parseDiff(diff)?.hunks ?? [], { afterLine: 2, offset }, lineText);
+        // the committed line above was changed too
+        assert.deepStrictEqual(find('@@ -3 +3,2 @@\n-c\n+C\n+X2\n', 1, 'X1'), guess(3));
+        assert.deepStrictEqual(find('@@ -3 +3,2 @@\n-c\n+C\n+X1\n', 1), guess(3));
+        assert.deepStrictEqual(find('@@ -3 +3,2 @@\n-c\n+C\n+X1\n', 1, 'X1'), certain(3));
+        assert.deepStrictEqual(find('@@ -3,2 +3 @@\n-c\n-d\n+x\n', 1, 'X1'), guess(2));
+        // fewer are left
+        assert.deepStrictEqual(find('@@ -3,0 +4 @@\n+x\n', 2, 'X1'), guess(3));
+        // only the committed line is left, or not even that
+        assert.strictEqual(find('@@ -3 +3 @@\n-c\n+C\n', 1, 'X1'), 'absent');
+        assert.strictEqual(find('@@ -3 +2,0 @@\n-c\n', 1, 'X1'), 'absent');
+        // the line above was moved, which says nothing about this one
+        assert.strictEqual(find('@@ -3 +2,0 @@\n-c\n@@ -8,0 +8,2 @@\n+c\n+x\n', 1, 'X1'), 'absent');
+    });
+
+    test('follows a line that was moved elsewhere', () => {
+        let follow = (diff: string, line: number) => followLine(parseDiff(diff)?.hunks ?? [], line);
+        assert.deepStrictEqual(follow('@@ -2 +1,0 @@\n-b\n@@ -5,0 +5,2 @@\n+x\n+  b\n', 1), guess(5));
+        assert.deepStrictEqual(follow('@@ -1,0 +2,2 @@\n+x\n+b\n@@ -5 +6,0 @@\n-b\n', 4), guess(2));
+        assert.deepStrictEqual(follow('@@ -2,2 +2 @@\n-b\n-c\n+x\n@@ -5,0 +5 @@\n+b\n', 1), guess(4));
+        // it could be any of several, or a blank one
+        assert.strictEqual(follow('@@ -2 +1,0 @@\n-b\n@@ -5,0 +5,2 @@\n+b\n+b\n', 1), 'absent');
+        assert.strictEqual(follow('@@ -2 +1,0 @@\n-\n@@ -5,0 +5 @@\n+\n', 1), 'absent');
+    });
 });
 
 suite('Placement history', () => {
@@ -90,6 +117,13 @@ suite('Placement history', () => {
         tracked = recordPlacements(tracked, seen(4, 4), [at(8)]);
         assert.ok(isRecorded(tracked, ['b']));
         assert.ok(!isRecorded(tracked, ['b', 'c']));
+    });
+
+    test('keeps the uncommitted version until there is another one', () => {
+        let tracked = recordPlacements(empty, seen(2, 1), [{ ...at(6), inHead: { line: 5 } }]);
+        // no bookmark had a certain position
+        assert.strictEqual(describe(recordPlacements(tracked, seen(3, 1), [])), '2*:6 1:5');
+        assert.strictEqual(describe(recordPlacements(tracked, seen(3, 1), [at(7)])), '3*:7 1:5');
     });
 
     test('knows uncommitted lines by the committed ones above', () => {
@@ -124,6 +158,14 @@ suite('Placement history', () => {
         assert.deepStrictEqual(list.getTrackedFile(file)?.versions, []);
         list.deleteBookmarks([other]);
         assert.strictEqual(list.getTrackedFile(file), undefined);
+    });
+
+    test('says when a file has to be checked again, also if it was never checked', () => {
+        let list = makeList();
+        let forgotten = new Array<string>();
+        list.onDidChange(change => forgotten.push(...change.forgotten));
+        list.forgetContent(file);
+        assert.deepStrictEqual(forgotten, [fileKey(file)]);
     });
 
     test('content ids ignore line endings', () => {

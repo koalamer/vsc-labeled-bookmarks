@@ -38,8 +38,9 @@ export function recordPlacements(
         let version = versions[uncommitted];
         if (version.blob === head?.blob) {
             versions[uncommitted] = { ...version, commit: head.commit };
-        } else if (!isCommitted && version.blob !== blob) {
-            // only the latest uncommitted version is kept, but not replaced by a committed one, as stashed changes return
+        } else if (!isCommitted && version.blob !== blob && lines.length > 0) {
+            // Only the latest uncommitted version is kept. It is replaced only by another one with placements,
+            // and not by a committed one, as stashed changes return.
             versions.splice(uncommitted, 1);
         }
     }

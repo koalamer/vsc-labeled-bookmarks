@@ -44,6 +44,10 @@ All changes become [line edits](adr/0004-translate-every-change-into-line-edits.
 - In open files, bookmarks first move by what VS Code reports. Git then corrects them, 0.5 s after the last change. What was typed in between is applied on top. After 5 s git is given up until the next check.
 - After its first check, an open file is followed edit by edit, so only bookmarks touched by an outside change are placed again. A tracked file without `contentId` counts as never checked.
 - **Placement history** ([ADR 0005](adr/0005-placement-history-by-file-version.md)): a known version of the file gives the line at once. Otherwise the nearest ancestor commit is compared, confirmed placements first, then the common ancestor, then the two versions directly. Then comes the search by line text.
+- **Uncommitted lines** are looked for among the lines added in the same place, also if the committed line above was changed too. Only if none are left there, the line counts as removed. If the last version known to have the line was an uncommitted one, that version decides, as older commits never had the line.
+- The bookmarks of a file share git's answers during one check, but never longer. What was found after git was stopped doesn't count.
+- What happens during a check isn't lost: edits are applied to its result, and after an import, a deleted file, or a bookmark added or moved by the user, the file is checked again.
+- VS Code counts an empty line after the last line break, git doesn't. A bookmark that would end up after the end of the file stays on the last line as uncertain.
 - Files that git converts (Git LFS and other filters, `working-tree-encoding`) are handled without git, as their committed versions say nothing about lines.
 - Renames are followed between commits, within the same open folder.
 
