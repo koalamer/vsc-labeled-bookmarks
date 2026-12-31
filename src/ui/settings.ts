@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { checkMarker, firstMarker } from '../core/bookmark_list';
 import { GroupIcon, parseColor, Shape, vectorShapes } from '../core/model';
 
 const section = 'labeledBookmarks';
@@ -13,7 +14,8 @@ export interface NamedValue {
 
 export interface SettingValues {
     readonly colors: ReadonlyArray<NamedValue>; // never empty
-    readonly unicodeMarkers: ReadonlyArray<NamedValue>;
+    readonly unicodeMarkers: ReadonlyArray<NamedValue>; // each a single character
+    readonly unfitMarkers: ReadonlyArray<string>; // names of those that were shortened or left out
     readonly defaultShape: Shape;
     readonly overviewRulerLane: vscode.OverviewRulerLane | undefined;
     readonly labelStyle: LabelStyle;
@@ -83,6 +85,7 @@ export class Settings {
 function readSettings(): SettingValues {
     let configuration = vscode.workspace.getConfiguration(section);
     let colors = readPairs(configuration.get('colors')).map(({ name, value }) => ({ name, value: parseColor(value) }));
+    let markers = readPairs(configuration.get('unicodeMarkers'));
     let lanes: { [name: string]: vscode.OverviewRulerLane | undefined } = {
         center: vscode.OverviewRulerLane.Center,
         full: vscode.OverviewRulerLane.Full,
@@ -92,7 +95,11 @@ function readSettings(): SettingValues {
     let labelStyle = configuration.get<unknown>('lineEndLabelType');
     return {
         colors: colors.length > 0 ? colors : [{ name: 'teal', value: defaultColor }],
-        unicodeMarkers: readPairs(configuration.get('unicodeMarkers')),
+        unicodeMarkers: markers.flatMap(({ name, value }) => {
+            let marker = firstMarker(value);
+            return marker === undefined ? [] : [{ name, value: marker }];
+        }),
+        unfitMarkers: markers.filter(({ value }) => checkMarker(value) !== undefined).map(({ name }) => name),
         defaultShape: vectorShapes.find(shape => shape === configuration.get('defaultShape')) ?? 'bookmark',
         overviewRulerLane: lanes[configuration.get<string>('overviewRulerLane') ?? 'center'],
         labelStyle: labelStyle === 'none' || labelStyle === 'inverse' ? labelStyle : 'bordered',

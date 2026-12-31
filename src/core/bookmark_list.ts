@@ -775,6 +775,13 @@ export function checkMarker(text: string): 'empty' | 'several' | 'too long' | un
     return clean.length > maxUnicodeMarkerLength ? 'too long' : undefined;
 }
 
+// The first visible character of a text, for an icon. Undefined if there is none, or if it is too long.
+export function firstMarker(text: string): string | undefined {
+    let characters = [...new Intl.Segmenter().segment(cleanText(text).trim())].map(({ segment }) => segment);
+    let first = characters.find(character => checkMarker(character) !== 'empty');
+    return first === undefined || checkMarker(first) !== undefined ? undefined : first;
+}
+
 export function cleanLabel(label: string | undefined): string | undefined {
     let clean = shorten(cleanText(label ?? '').replace(/\s+/g, ' ').trim(), maxLabelLength);
     return clean === '' ? undefined : clean;

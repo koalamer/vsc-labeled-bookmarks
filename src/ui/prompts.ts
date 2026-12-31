@@ -9,7 +9,10 @@ import { chooseSubfolder } from './folder_picker';
 import { countText, escapeLinks } from './presentation';
 import { Settings } from './settings';
 
-// What the user is told or asked about the saved bookmarks. Closing a question without an answer
+const markerSetting = 'labeledBookmarks.unicodeMarkers';
+const maxShownNames = 3;
+
+// What the user is told or asked about the saved bookmarks and the settings. Closing a question without an answer
 // changes nothing, and it is asked again at the next start.
 export class Prompts {
     private readonly asked = new Set<string>(); // ids of missing folders
@@ -28,9 +31,12 @@ export class Prompts {
                     void this.askAboutMissingFolders();
                 }
             }),
-            settings.onDidChange(({ storeLineText }) => {
+            settings.onDidChange(({ storeLineText, unfitMarkers }) => {
                 if (storeLineText !== settings.values.storeLineText) {
                     void this.lineTextSettingChanged();
+                }
+                if (unfitMarkers.join('\n') !== settings.values.unfitMarkers.join('\n')) {
+                    void this.reportUnfitMarkers();
                 }
             }),
         ];
@@ -42,6 +48,7 @@ export class Prompts {
 
     public start() {
         this.reportOpening();
+        void this.reportUnfitMarkers();
         // it can also have changed while the bookmarks were loading
         void this.lineTextSettingChanged();
         void this.offerOwnCopies();
@@ -120,6 +127,26 @@ export class Prompts {
             await restoreOwnCopies(this.workspace);
         } else if (answer === remove && await confirm(`Delete the copy of ${bookmarks}?`, 'Delete')) {
             await storage.ownCopiesAnswered(ownCopies);
+        }
+    }
+
+    // -- icon characters --
+
+    private async reportUnfitMarkers() {
+        let names = this.settings.values.unfitMarkers;
+        if (names.length === 0) {
+            return;
+        }
+        let shown = names.slice(0, maxShownNames).map(name => `"${escapeLinks(name)}"`).join(', ');
+        let open = 'Open Settings';
+        let answer = await vscode.window.showWarningMessage(
+            `The setting ${markerSetting} should have a single character for each icon. Please correct: ${shown}`
+            + (names.length > maxShownNames ? ' …' : '.')
+            + ' Until then, only the first visible character is used, and entries without a usable one are left out.',
+            open
+        );
+        if (answer === open) {
+            await vscode.commands.executeCommand('workbench.action.openSettings', markerSetting);
         }
     }
 

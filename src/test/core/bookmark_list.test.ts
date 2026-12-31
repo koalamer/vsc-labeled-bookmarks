@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { BookmarkList, checkMarker, cleanIcon, ListChange } from '../../core/bookmark_list';
+import { BookmarkList, checkMarker, cleanIcon, firstMarker, ListChange } from '../../core/bookmark_list';
 import { add, file, firstGroup, icon, makeList, otherFile, state } from './helpers';
 
 suite('bookmark list', () => {
@@ -118,6 +118,15 @@ suite('bookmark list', () => {
             assert.strictEqual(checkMarker(text), 'several', text);
         }
         assert.strictEqual(checkMarker('👨🏽‍👩🏽‍👧🏽‍👦🏽'), 'too long');
+    });
+
+    test('the first visible character of a text', () => {
+        for (let [text, marker] of [
+            ['ab', 'a'], [' x ', 'x'], ['👩‍💻🐞', '👩‍💻'], ['🇭🇺🇭🇺', '🇭🇺'], ['\u200b\nab', 'a'],
+            ['', undefined], [' \u200b', undefined], ['👨🏽‍👩🏽‍👧🏽‍👦🏽', undefined], ['👨🏽‍👩🏽‍👧🏽‍👦🏽a', undefined],
+        ] as const) {
+            assert.strictEqual(firstMarker(text), marker, JSON.stringify(text));
+        }
     });
 
     test('paths outside the folder are refused', () => {

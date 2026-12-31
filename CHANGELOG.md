@@ -35,6 +35,7 @@ A complete rewrite. Your bookmarks are taken over from 1.x, and the old data is 
 - Next and previous open files in the preview tab
 - If a line has several bookmarks of the active group, all their labels are shown
 - Short colors such as `#f00` work in the settings, and colors with an invalid length are shown in grey
+- If an entry of `labeledBookmarks.unicodeMarkers` isn't a single character, a message asks you to correct it
 
 ### Removed
 

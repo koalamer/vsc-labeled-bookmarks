@@ -106,7 +106,7 @@ Bookmarks belong to the workspace, and groups can contain bookmarks from all of 
 ## Settings
 
 * `labeledBookmarks.colors`: the colors to choose from, such as `[["red", "ff0000"], ["green", "00ff00"]]`
-* `labeledBookmarks.unicodeMarkers`: the characters to choose from as icons, such as `[["look", "👀"], ["bug", "🐞"]]`
+* `labeledBookmarks.unicodeMarkers`: the characters to choose from as icons, such as `[["look", "👀"], ["bug", "🐞"]]`. Of a longer text, only the first visible character is used
 * `labeledBookmarks.defaultShape`: the icon shape of new groups
 * `labeledBookmarks.overviewRulerLane`: where bookmarks are marked in the scrollbar
 * `labeledBookmarks.lineEndLabelType`: how labels are shown at the end of the line

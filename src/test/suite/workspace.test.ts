@@ -207,23 +207,28 @@ suite('Opening a workspace', function () {
 
 		// Without changing the real settings.
 		function start(workspace: OpenedWorkspace, storeLineText: boolean, workspaceSettings?: Settings['workspaceSettings']) {
-			let emitter = new vscode.EventEmitter<{ storeLineText: boolean }>();
+			let emitter = new vscode.EventEmitter<{ storeLineText: boolean, unfitMarkers: Array<string> }>();
 			let allowed: Array<string> = [];
 			let settings = {
-				values: { storeLineText },
+				values: { storeLineText, unfitMarkers: new Array<string>() },
 				onDidChange: emitter.event,
 				workspaceSettings,
 				allowLineText: async (where: string) => { allowed.push(where); set(true); },
 			};
 			let set = (storeLineText: boolean) => {
 				let before = settings.values;
-				settings.values = { storeLineText };
+				settings.values = { ...before, storeLineText };
 				emitter.fire(before);
 			};
 			let prompts = new Prompts(workspace, settings as unknown as Settings, undefined as unknown as Exporter);
 			parts.push(prompts, emitter);
 			prompts.start();
-			return { set, allowed, settings };
+			let setUnfitMarkers = (...unfitMarkers: Array<string>) => {
+				let before = settings.values;
+				settings.values = { ...before, unfitMarkers };
+				emitter.fire(before);
+			};
+			return { set, allowed, settings, setUnfitMarkers };
 		}
 
 		function add({ list, folders }: OpenedWorkspace, line = 0) {
@@ -370,6 +375,39 @@ suite('Opening a workspace', function () {
 			questions.pop()?.answer(allowHere);
 			await settle(first);
 			assert.deepStrictEqual([messages.length, countSaved()], [1, [1, 1]]);
+		});
+
+		test('icon characters that are not a single one are reported when they change', async () => {
+			let { set, setUnfitMarkers } = start(await open(), true);
+			assert.deepStrictEqual(messages, []);
+			setUnfitMarkers('look', '[x](command:y)');
+			assert.strictEqual(messages.length, 1);
+			assert.match(messages[0], /unicodeMarkers.*"look", "\[x\]\u200b\(command:y\)"/);
+			set(false);
+			setUnfitMarkers('look', '[x](command:y)');
+			assert.strictEqual(messages.length, 1);
+			setUnfitMarkers('look');
+			assert.strictEqual(messages.length, 2);
+			setUnfitMarkers();
+			assert.strictEqual(messages.length, 2);
+		});
+
+		test('icon characters in the settings are shortened to one', async () => {
+			let settings = new Settings();
+			parts.push(settings);
+			let update = (value: unknown) => vscode.workspace.getConfiguration()
+				.update('labeledBookmarks.unicodeMarkers', value, vscode.ConfigurationTarget.Global);
+			try {
+				await update([['text', 'ab'], ['coder', '👩‍💻'], ['empty', ' '], ['family', '👨🏽‍👩🏽‍👧🏽‍👦🏽'], ['spaces', ' x ']]);
+				let { unicodeMarkers, unfitMarkers } = settings.values;
+				assert.deepStrictEqual(
+					unicodeMarkers.map(({ name, value }) => [name, value]), [['text', 'a'], ['coder', '👩‍💻'], ['spaces', 'x']]
+				);
+				assert.deepStrictEqual(unfitMarkers, ['text', 'empty', 'family']);
+			} finally {
+				await update(undefined);
+			}
+			assert.deepStrictEqual([settings.values.unicodeMarkers.length, settings.values.unfitMarkers], [4, []]);
 		});
 
 		// The extension itself is running too, but has no bookmarks here or gets no answer.
