@@ -2,8 +2,8 @@ import { promises as fs } from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { BookmarkList } from './core/bookmark_list';
-import { OpenFolder, relativePath } from './core/locations';
-import { FileRef, fileKey, Folder, isSafeRelativePath } from './core/model';
+import { IgnoresCase, OpenFolder, relativePath } from './core/locations';
+import { FileRef, fileKey, Folder, isSafeRelativePath, isSameName } from './core/model';
 import { findIgnoresCase } from './storage/folder_case';
 
 // Disks on Windows and macOS usually don't tell upper and lower case apart. This is the system
@@ -48,7 +48,10 @@ export class WorkspaceFolders {
     private subscription: vscode.Disposable;
     private isDisposed = false;
 
-    constructor(private readonly list: BookmarkList) {
+    constructor(
+        private readonly list: BookmarkList,
+        private readonly ignoresCaseInFiles: IgnoresCase = ignoresCase // can be replaced for tests
+    ) {
         let update = () => this.list.updateFolders(getOpenFolders(), ignoresCase);
         this.subscription = vscode.workspace.onDidChangeWorkspaceFolders(async () => {
             await learnCase();
@@ -64,9 +67,38 @@ export class WorkspaceFolders {
         this.subscription.dispose();
     }
 
-    // Undefined for files outside every folder.
+    // Undefined for files outside every folder. If the disk ignores the case, a file with bookmarks is found by any
+    // spelling of its name, as VS Code can go on using an earlier one.
     public locate(uri: vscode.Uri): FileRef | undefined {
+        let file = this.locateNew(uri);
+        return file !== undefined && this.ignoresCase(file) ? this.list.withKnownCase(file) : file;
+    }
+
+    // As locate, but with the name exactly as given. For a file that gets this name.
+    public locateNew(uri: vscode.Uri): FileRef | undefined {
         return locate(uri, this.list.folders);
+    }
+
+    // The file with its name as it is on the disk now, which can have changed in upper and lower case only.
+    // The same as given if that can't be told, or if there is a link on the way to it.
+    public async withPresentCase(file: FileRef): Promise<FileRef> {
+        let uri = this.getUri(file);
+        if (uri === undefined || !this.ignoresCase(file)) {
+            return file;
+        }
+        try {
+            let folder = this.list.getFolder(file.folder) as Folder;
+            let [target, start] = await Promise.all([uri, vscode.Uri.parse(folder.uri)].map(({ fsPath }) => fs.realpath(fsPath)));
+            let present = path.relative(start, target).split(path.sep).join('/');
+            return isSameName(present, file.path, true) ? { folder: file.folder, path: present } : file;
+        } catch {
+            return file;
+        }
+    }
+
+    private ignoresCase({ folder }: FileRef): boolean {
+        let uri = this.list.getFolder(folder)?.uri;
+        return uri !== undefined && vscode.Uri.parse(uri).scheme === 'file' && this.ignoresCaseInFiles(uri);
     }
 
     // Undefined if the folder is missing or the path leads out of it.

@@ -21,6 +21,16 @@ suite('bookmark list', () => {
         assert.strictEqual(list.bookmarks.map(bookmark => bookmark.label).join(''), 'eabcd');
     });
 
+    test('a file is found by its name in other case, unless there is one with the exact name', () => {
+        let list = makeList();
+        add(list, 1, { path: 'Src/Á.ts' });
+        assert.deepStrictEqual(list.withKnownCase({ ...file, path: 'src/á.TS' }), { ...file, path: 'Src/Á.ts' });
+        assert.deepStrictEqual(list.withKnownCase({ ...file, path: 'src/b.ts' }), { ...file, path: 'src/b.ts' });
+        assert.deepStrictEqual(list.withKnownCase({ folder: 'f2', path: 'src/á.ts' }), { folder: 'f2', path: 'src/á.ts' });
+        add(list, 1, { path: 'src/á.ts' });
+        assert.deepStrictEqual(list.withKnownCase({ ...file, path: 'src/á.ts' }), { ...file, path: 'src/á.ts' });
+    });
+
     test('one event per change, with everything it affected', () => {
         let list = makeList();
         let changes = new Array<ListChange>();

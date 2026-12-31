@@ -80,6 +80,7 @@ export class BookmarkList {
 
     private sorted: ReadonlyArray<Bookmark> | undefined;
     private byFile: Map<string, ReadonlyArray<Bookmark>> | undefined;
+    private byLowerCase: Map<string, FileRef> | undefined; // files with bookmarks
 
     private listeners = new Set<(change: ListChange) => void>();
     private pending: PendingChange | undefined;
@@ -180,6 +181,17 @@ export class BookmarkList {
             this.byFile = byFile;
         }
         return this.byFile.get(fileKey(file)) ?? [];
+    }
+
+    // The file as its bookmarks name it, if that differs only in upper and lower case. For disks that ignore the case.
+    public withKnownCase(file: FileRef): FileRef {
+        if (this.inFile(file).length > 0) {
+            return file;
+        }
+        this.byLowerCase ??= new Map(this.bookmarks.map(
+            ({ folder, path }) => [fileKey({ folder, path: path.toLowerCase() }), { folder, path }] as const
+        ));
+        return this.byLowerCase.get(fileKey({ folder: file.folder, path: file.path.toLowerCase() })) ?? file;
     }
 
     public onLine(file: FileRef, line: number): ReadonlyArray<Bookmark> {
@@ -667,6 +679,7 @@ export class BookmarkList {
         this.change('user', () => {
             this.sorted = undefined;
             this.byFile = undefined;
+            this.byLowerCase = undefined;
             action(this.pending as PendingChange);
         });
     }

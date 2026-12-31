@@ -35,7 +35,7 @@ export class EditEvents {
                 this.checks.updateContentIds();
                 for (let { oldUri, newUri } of files) {
                     let from = this.folders.locate(oldUri);
-                    let to = this.folders.locate(newUri);
+                    let to = this.folders.locateNew(newUri);
                     if (from !== undefined) {
                         this.tracker.pathRenamed(from, to);
                     }

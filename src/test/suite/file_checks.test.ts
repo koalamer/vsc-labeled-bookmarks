@@ -5,6 +5,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { BookmarkList, ListData } from '../../core/bookmark_list';
 import { ChangeTracker } from '../../core/change_tracker';
+import { IgnoresCase } from '../../core/locations';
 import { FileRef, getPresentLineText, normalizeLineText } from '../../core/model';
 import { Git } from '../../git/git';
 import { EditEvents } from '../../edit_events';
@@ -24,13 +25,14 @@ suite('Files changed by other programs', function () {
 	let checks: FileChecks;
 	let tracker: ChangeTracker;
 	let edits: EditEvents;
+	let folders: WorkspaceFolders;
 	let parts: Array<{ dispose: () => void }>;
 	let directory: string;
 	let lines = [...Array(40).keys()].map(i => 'L' + i);
 
-	function connect(data: ListData, git: GitSource = new GitAccess(settings)) {
+	function connect(data: ListData, git: GitSource = new GitAccess(settings), ignoresCase?: IgnoresCase) {
 		list = new BookmarkList(data, { name: 'default', shape: 'bookmark', color: '00ddddff', unicodeMarker: '' });
-		let folders = new WorkspaceFolders(list);
+		folders = new WorkspaceFolders(list, ignoresCase);
 		tracker = new ChangeTracker(list);
 		checks = new FileChecks(list, tracker, folders, git, () => edits.flush());
 		edits = new EditEvents(tracker, folders, checks, () => { });
@@ -248,6 +250,77 @@ suite('Files changed by other programs', function () {
 		await checks.checkAll();
 		await until('L10:10 README.md');
 		assert.strictEqual(list.inFile(ref('README.md')).length, 1);
+	});
+
+	// On a disk that tells the case apart, a link with the old name is what a disk that ignores it would do.
+	suite('a file name whose case is changed, with the old name still working', () => {
+		function rename() {
+			fs.renameSync(path.join(directory, 'readme.md'), path.join(directory, 'README.md'));
+			if (!fs.existsSync(path.join(directory, 'readme.md'))) {
+				fs.symlinkSync('README.md', path.join(directory, 'readme.md'));
+			}
+		}
+
+		function addToReadme() {
+			list.addBookmark({ ...ref('readme.md'), group: list.activeGroup.id, line: 10, column: 0, label: 'L10', lineText: 'L10' });
+		}
+
+		setup(() => {
+			close();
+			connect({ folders: [], groups: [], bookmarks: [] }, undefined, () => true);
+			write(text(), 'readme.md');
+			commit();
+			addToReadme();
+		});
+
+		test('the bookmark takes over the new name', async () => {
+			await checks.checkAll();
+			rename();
+			await checks.checkAll();
+			assert.strictEqual(state(), 'L10:10 README.md');
+			assert.strictEqual(list.getTrackedFile(ref('readme.md')), undefined);
+			assert.ok(list.getTrackedFile(ref('README.md')) !== undefined);
+		});
+
+		test('the file is changed too', async () => {
+			await checks.checkAll();
+			rename();
+			write(text([3, 'x\ny\nL3']), 'README.md');
+			await checks.checkAll();
+			assert.strictEqual(state(), 'L10:12 README.md');
+		});
+
+		test('both names find the bookmark before the check, and edits move it after it', async () => {
+			let editor = await open('readme.md');
+			await checks.checkAll();
+			rename();
+			let locate = (name: string) => folders.locate(vscode.Uri.file(path.join(directory, name)));
+			assert.deepStrictEqual(locate('README.md'), ref('readme.md'));
+			await checks.checkAll();
+			assert.deepStrictEqual(locate('readme.md'), ref('README.md'));
+			await editor.edit(edit => edit.insert(new vscode.Position(0, 0), 'new\n'));
+			await until('L10:11 README.md');
+		});
+
+		test('renaming in VS Code', async () => {
+			await checks.checkAll();
+			let edit = new vscode.WorkspaceEdit();
+			edit.renameFile(
+				vscode.Uri.file(path.join(directory, 'readme.md')), vscode.Uri.file(path.join(directory, 'README.md'))
+			);
+			await vscode.workspace.applyEdit(edit);
+			await until('L10:10 README.md');
+		});
+	});
+
+	test('a link to a file with another name keeps its own', async () => {
+		close();
+		connect({ folders: [], groups: [], bookmarks: [] }, undefined, () => true);
+		write(text(), 'target.md');
+		fs.symlinkSync('target.md', path.join(directory, 'readme.md'));
+		list.addBookmark({ ...ref('readme.md'), group: list.activeGroup.id, line: 10, column: 0, label: 'L10', lineText: 'L10' });
+		await checks.checkAll();
+		assert.strictEqual(state(), 'L10:10 readme.md');
 	});
 
 	test('without git, by the line text', async () => {

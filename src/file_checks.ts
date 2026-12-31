@@ -4,7 +4,7 @@ import { BookmarkList, ListChange } from './core/bookmark_list';
 import { ChangeTracker } from './core/change_tracker';
 import { FoundLine } from './core/file_diff';
 import { LineEdit, splitLines, TextChange, TextLines } from './core/line_edits';
-import { Bookmark, FileRef, fileKey, normalizeLineText, TrackedFile } from './core/model';
+import { Bookmark, FileRef, fileKey, isSameFile, normalizeLineText, TrackedFile } from './core/model';
 import { getContentId, isRecorded, placeByText, recordPlacements } from './core/placement_history';
 import { Git } from './git/git';
 import { findRenamed, GitFile, openRepository, Repository } from './git/git_file';
@@ -70,7 +70,8 @@ export class FileChecks {
             vscode.workspace.onDidCloseTextDocument(document => {
                 this.updateContentIds();
                 let file = this.folders.locate(document.uri);
-                if (file !== undefined) {
+                // it can still be open under a name in other case
+                if (file !== undefined && this.findDocument(file) === undefined) {
                     this.followed.delete(fileKey(file));
                     this.list.inFile(file).forEach(({ id }) => this.confirmed.delete(id));
                 }
@@ -107,11 +108,29 @@ export class FileChecks {
                 if (await this.folders.checkFile(file) === 'missing') {
                     await this.fileIsMissing(file);
                 } else {
-                    await this.check(file);
+                    await this.check(await this.takeOverCase(file));
                 }
             }
         };
         await Promise.all(Array.from({ length: checksAtOnce }, next));
+    }
+
+    // Renames the file in the bookmarks if only upper and lower case of its name have changed. The old name still works
+    // on a disk that ignores the case, so the file isn't missing. Returns the file with its present name.
+    private async takeOverCase(file: FileRef): Promise<FileRef> {
+        let present = await this.folders.withPresentCase(file);
+        if (isSameFile(file, present)) {
+            return file;
+        }
+        await this.settled(fileKey(file));
+        if (this.isClosed) {
+            return file;
+        }
+        this.flush();
+        this.updateContentIds();
+        this.followed.delete(fileKey(file));
+        this.tracker.pathRenamed(file, present);
+        return present;
     }
 
     // Returns when the bookmarks of the file are where they belong. Does nothing if the file is missing.
@@ -470,15 +489,21 @@ export class FileChecks {
     // -- files --
 
     private findDocument(file: FileRef): vscode.TextDocument | undefined {
+        let documents = vscode.workspace.textDocuments.filter(document => !document.isClosed);
         let uri = this.folders.getUri(file)?.toString();
-        return vscode.workspace.textDocuments.find(document => !document.isClosed && document.uri.toString() === uri);
+        return documents.find(document => document.uri.toString() === uri)
+            ?? documents.find(document => this.isAt(document.uri, file));
     }
 
     private isOpenWithChanges(file: FileRef): boolean {
-        let uri = this.folders.getUri(file)?.toString();
         return vscode.window.tabGroups.all.some(({ tabs }) => tabs.some(({ input, isDirty }) =>
-            isDirty && input instanceof vscode.TabInputText && input.uri.toString() === uri
+            isDirty && input instanceof vscode.TabInputText && this.isAt(input.uri, file)
         ));
+    }
+
+    private isAt(uri: vscode.Uri, file: FileRef): boolean {
+        let found = this.folders.locate(uri);
+        return found !== undefined && isSameFile(found, file);
     }
 
     // Undefined if the file can't be read, or must not be.
